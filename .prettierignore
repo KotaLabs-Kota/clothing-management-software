@@ -1,0 +1,6 @@
+node_modules
+dist
+public/ocr
+android
+package-lock.json
+test-results

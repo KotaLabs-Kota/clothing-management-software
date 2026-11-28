@@ -1,0 +1,11 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "measurements", "fieldPath": "fields", "indexes": [] },
+    { "collectionGroup": "measurements", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "customers", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "customers", "fieldPath": "address", "indexes": [] },
+    { "collectionGroup": "orders", "fieldPath": "instructions", "indexes": [] },
+    { "collectionGroup": "settings", "fieldPath": "templates", "indexes": [] }
+  ]
+}
