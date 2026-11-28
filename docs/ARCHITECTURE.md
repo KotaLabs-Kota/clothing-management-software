@@ -6,7 +6,7 @@
 React + TypeScript + Tailwind / custom design system
  ├─ customer / measurement / order / tailor forms
  ├─ OCR review → explicit staff verification → new measurement
- ├─ Canvas → in-memory strokes → temporary PNG → OS share / download
+ ├─ SVG studio → in-memory design/history → local JSON / temporary PNG → OS share / download
  └─ StoreProvider
      ├─ IndexedDB structured collections + atomic outgoing queue
      ├─ IndexedDB bills (original image Blobs; never queued)
@@ -55,7 +55,7 @@ Order statuses are exactly: New, Measurements Completed, Sent to Tailor, Stitchi
 
 The database name includes workspace and authenticated UID. Demo data has a separate `demo` database. Object stores: the five structured collections, `queue`, `meta` (sync cursors), and `bills` (`{id, blob, createdAt}`). Original bill IDs may be referenced in measurements, but image content never enters the queue. Bill originals are saved immediately on capture, before OCR/verification; incomplete scans remain recoverable through Settings → local files. Original files are retained unchanged.
 
-Canvas strokes live in React memory and survive navigation inside the open workspace. Refresh/closing the page discards them (a browser unload warning is requested if there are strokes). PNG exports and share payloads never enter Firestore or IndexedDB. Native image sharing writes an OS-private cache file and grants the receiving app access; exports use the same mechanism. Files older than 24 hours are cleaned on a subsequent launch. The receiving app controls copies it keeps.
+Design documents and undo history live in React memory and survive navigation inside the open workspace. Refresh/closing the page discards them (a browser unload warning is requested after edits). Editable JSON is explicitly downloaded/imported by the user; it is not an autosave or part of structured/bill backups. Strict schema validation rejects unknown properties, external image/markup inputs, duplicate IDs and out-of-range geometry. See `src/design/` for the typed model, vector garment templates, inspector, standalone presentation and lazy-loaded SVG-to-PNG export. A complete pointer gesture commits one history entry; cancelled gestures roll back. Inactive navigation disables studio keyboard handlers. Base-fabric colours/regions are shared across front/back; added element layers belong to one view. PNG exports and share payloads never enter Firestore or IndexedDB. Native image sharing writes an OS-private cache file and grants the receiving app access; exports use the same mechanism. Files older than 24 hours are cleaned on a subsequent launch. The receiving app controls copies it keeps.
 
 ## Sync and failure semantics
 

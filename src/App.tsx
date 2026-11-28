@@ -402,7 +402,7 @@ function Workspace() {
           {page === 'Measurements' && <Measurements />}
           {page === 'Scan Bills' && <Scanner />}
           <div hidden={page !== 'Design Studio'}>
-            <DesignStudio />
+            <DesignStudio active={page === 'Design Studio'} />
           </div>
           {page === 'Orders' && <Orders onOpen={setOrder} onAdd={() => setAddOrder(true)} />}
           {page === 'Tailors' && <Tailors />}
