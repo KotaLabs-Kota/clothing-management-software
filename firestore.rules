@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member(workspace) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/workspaces/$(workspace)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/workspaces/$(workspace)/members/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/workspaces/$(workspace)/members/$(request.auth.uid)).data.role in ['admin', 'staff'];
+    }
+    function text(value, max) { return value is string && value.size() <= max; }
+    function identifier(value) { return value is string && value.matches('^[A-Za-z0-9_-]{1,100}$'); }
+    function phone(value) { return value is string && value.matches('^[6-9][0-9]{9}$'); }
+    function common(id) {
+      let d = request.resource.data;
+      return d.id == id && identifier(id)
+        && text(d.createdAt, 40) && text(d.updatedAt, 40)
+        && d.syncedAt == request.time
+        && (!('deleted' in d) || d.deleted == false)
+        && (resource == null || d.createdAt == resource.data.createdAt);
+    }
+    match /workspaces/{workspace}/members/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      // Staff provisioning and membership changes must use the Firebase console/Admin SDK.
+      allow write: if false;
+    }
+    match /workspaces/{workspace}/customers/{id} {
+      allow read: if member(workspace);
+      allow create, update: if member(workspace) && common(id)
+        && request.resource.data.keys().hasOnly(['id','name','phone','address','notes','createdAt','updatedAt','syncedAt','deleted'])
+        && text(request.resource.data.name, 120) && request.resource.data.name.size() > 0
+        && phone(request.resource.data.phone)
+        && text(request.resource.data.address, 300) && text(request.resource.data.notes, 2000)
+        // A transactional phone claim prevents concurrent duplicate customer creation.
+        && getAfter(/databases/$(database)/documents/workspaces/$(workspace)/phones/$(request.resource.data.phone)).data.customerId == id;
+      allow delete: if false;
+    }
+    match /workspaces/{workspace}/phones/{number} {
+      allow read: if member(workspace);
+      allow create, update: if member(workspace) && phone(number)
+        && request.resource.data.keys().hasOnly(['customerId'])
+        && identifier(request.resource.data.customerId)
+        && (resource == null || resource.data.customerId == request.resource.data.customerId)
+        && getAfter(/databases/$(database)/documents/workspaces/$(workspace)/customers/$(request.resource.data.customerId)).data.phone == number;
+      allow delete: if member(workspace)
+        && getAfter(/databases/$(database)/documents/workspaces/$(workspace)/customers/$(resource.data.customerId)).data.phone != number;
+    }
+    match /workspaces/{workspace}/measurements/{id} {
+      allow read: if member(workspace);
+      allow create: if member(workspace) && common(id)
+        && request.resource.data.keys().hasOnly(['id','customerId','garmentType','unit','date','fields','notes','source','billId','previousId','createdAt','updatedAt','syncedAt','deleted'])
+        && identifier(request.resource.data.customerId)
+        && exists(/databases/$(database)/documents/workspaces/$(workspace)/customers/$(request.resource.data.customerId))
+        && text(request.resource.data.garmentType, 120)
+        && request.resource.data.unit in ['in','cm']
+        && text(request.resource.data.date, 10)
+        && request.resource.data.fields is list && request.resource.data.fields.size() > 0 && request.resource.data.fields.size() <= 50
+        && text(request.resource.data.notes, 2000)
+        && request.resource.data.size() < 18;
+      // Idempotent queue retries only. Revision = new immutable measurement document.
+      allow update: if member(workspace) && common(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['syncedAt']);
+      allow delete: if false;
+    }
+    match /workspaces/{workspace}/orders/{id} {
+      allow read: if member(workspace);
+      allow create, update: if member(workspace) && common(id)
+        && request.resource.data.keys().hasOnly(['id','customerId','measurementId','tailorId','garmentType','status','orderDate','deliveryDate','instructions','createdAt','updatedAt','syncedAt','deleted'])
+        && identifier(request.resource.data.customerId) && identifier(request.resource.data.measurementId)
+        && exists(/databases/$(database)/documents/workspaces/$(workspace)/customers/$(request.resource.data.customerId))
+        && get(/databases/$(database)/documents/workspaces/$(workspace)/measurements/$(request.resource.data.measurementId)).data.customerId == request.resource.data.customerId
+        && text(request.resource.data.garmentType, 120) && text(request.resource.data.tailorId, 100)
+        && (request.resource.data.tailorId == '' || exists(/databases/$(database)/documents/workspaces/$(workspace)/tailors/$(request.resource.data.tailorId)))
+        && request.resource.data.status in ['New','Measurements Completed','Sent to Tailor','Stitching in Progress','Ready','Delivered']
+        && text(request.resource.data.orderDate, 40) && text(request.resource.data.deliveryDate, 10)
+        && text(request.resource.data.instructions, 2000);
+      allow delete: if false;
+    }
+    match /workspaces/{workspace}/tailors/{id} {
+      allow read: if member(workspace);
+      allow create, update: if member(workspace) && common(id)
+        && request.resource.data.keys().hasOnly(['id','name','phone','specialty','createdAt','updatedAt','syncedAt','deleted'])
+        && text(request.resource.data.name, 120) && request.resource.data.name.size() > 0
+        && phone(request.resource.data.phone) && text(request.resource.data.specialty, 150);
+      allow delete: if false;
+    }
+    match /workspaces/{workspace}/settings/{id} {
+      allow read: if member(workspace);
+      allow create, update: if member(workspace) && common(id) && id == 'business'
+        && request.resource.data.keys().hasOnly(['id','businessName','templates','createdAt','updatedAt','syncedAt','deleted'])
+        && text(request.resource.data.businessName, 120) && request.resource.data.businessName.size() > 0
+        && request.resource.data.templates is list && request.resource.data.templates.size() > 0 && request.resource.data.templates.size() <= 30;
+      allow delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KotaLabs</string>
+    <string name="title_activity_main">KotaLabs</string>
+    <string name="package_name">in.kotalabs.tailor</string>
+    <string name="custom_url_scheme">in.kotalabs.tailor</string>
+</resources>

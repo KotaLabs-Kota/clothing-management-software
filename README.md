@@ -1,1 +1,52 @@
-# clothing-management-software
+# KotaLabs · The tailor’s workspace
+
+A tablet-first tailoring management application built with React, TypeScript, Tailwind, Firebase, IndexedDB, Canvas and a Capacitor Android shell. No custom backend or paid OCR/WhatsApp API.
+
+## Run
+
+```sh
+npm ci
+npm run dev
+```
+
+The preview binds to `0.0.0.0:5173`. With no Firebase configuration it is an explicitly labelled, persistent **local demo** with fictional sample records. Live workspaces require Firebase Email/Password authentication and an administrator-provisioned shop membership. Demo and staff databases are isolated.
+
+## Implemented workflows
+
+- Dashboard with real workspace counts, recent customers, order breakdown and due deliveries.
+- Searchable, paginated customers, duplicate-phone detection, profile editing, complete measurement/order history.
+- Garment-specific configurable fields, inches/cm, required/optional validation, previous-value copying and immutable measurement revisions.
+- Camera/upload bill scanner; actual on-device OCR; editable review; mandatory verification; existing-customer matching; original bill images kept **locally**, including interrupted reviews.
+- Stylus/finger drawing, pressure-sensitive pen, eraser, undo/redo, lines, arrows, text, colors, brush sizes, garment templates, PNG export and discard.
+- Saved tailor contacts, formatted WhatsApp measurements, native/Web Share PNG attachments and separate-action fallbacks.
+- Orders with pinned measurement versions, delivery dates, assigned tailors, search/filter and all six status transitions.
+- Local-first transactional saves, persisted outgoing sync queue, server-timestamp incremental Firestore sync, offline feedback and membership-based rules.
+- JSON/CSV structured exports, reviewed additive JSON restore, batched local-bill ZIP backup/restore, original-image viewer.
+- Installable PWA with self-hosted fonts/OCR assets and a production offline app shell.
+- Native Android source with real ML Kit integration, OS sharing/export, private share cache and screen-capture protection.
+
+## Commands
+
+```sh
+npm test                         # 18 domain/repository tests
+npm run test:e2e                  # browser workflows; install Playwright Chromium first
+PACKAGED_CHROMIUM=1 npm run test:e2e # restricted Linux sandbox alternative
+npm run build                    # TypeScript + Vite + PWA
+npm run preview                  # production preview on :4173
+npm run android:sync             # build + Capacitor sync
+npm run android:open             # Android Studio
+```
+
+## Setup and production handover
+
+- **[Setup, Firebase provisioning, deployment, backup/restore and acceptance checklist](docs/SETUP.md)**
+- **[Architecture, data schema, sync semantics and operational limits](docs/ARCHITECTURE.md)**
+- `.env.example`, `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `vercel.json`
+
+### Important, honest boundaries
+
+The browser PWA uses self-hosted Tesseract WASM; Google ML Kit runs only in the included native Android integration. Both require employee review—handwriting is not guaranteed. WhatsApp sending still requires the employee to confirm the recipient/send; no delivery claim or paid Business API is used.
+
+Bill photos never enter Firestore or cloud storage. Drawings remain temporary, except exported/shared copies. Local records and downloaded backups rely on a **trusted, encrypted, access-controlled tablet/destination**, not an application-encrypted vault. Firestore Spark does **not** provide automatic backups here.
+
+The production build, unit/repository tests and seven production-browser workflows—including offline app/OCR operation, real printed-bill OCR and a 20,000-customer/20,000-measurement local search fixture—have been exercised. Firebase credentials/project, deployed-rule enforcement, physical-tablet behavior and a signed Android APK require the documented operator setup and acceptance tests before real-customer rollout. No cloud deployment or APK build is implied by the local preview.
