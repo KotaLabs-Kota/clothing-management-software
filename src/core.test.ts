@@ -82,7 +82,7 @@ describe('backups', () => {
   it('rejects malformed records and impossible measurement values', () => {
     const p = payload();
     p.data.measurements[0].fields[0].value = '-200';
-    expect(() => parseBackup(p)).toThrow(/Invalid backup/);
+    expect(() => parseBackup(p)).toThrow(/not a valid KotaLabs shop backup/);
   });
   it('rejects unknown backup formats', () => {
     expect(() => parseBackup({ version: 99 })).toThrow();

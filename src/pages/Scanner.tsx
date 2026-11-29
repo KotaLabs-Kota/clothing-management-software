@@ -303,7 +303,7 @@ export default function Scanner() {
                 <p>
                   Private by design
                   <span>
-                    Bill photos stay on this tablet. Never uploaded to Firebase or an OCR service.
+                    Bill photos stay on this device. Never uploaded to Firebase or an OCR service.
                   </span>
                 </p>
               </div>
@@ -551,10 +551,10 @@ export default function Scanner() {
           <h2>A little history, beautifully preserved.</h2>
           <p>
             Measurements saved for <b>{savedName}</b>.<br />
-            The original photograph is safely stored on this tablet.
+            The original photograph is safely stored on this device.
           </p>
           <div className="notice">
-            Back up bill images from Settings regularly. Clearing browser data or losing this tablet
+            Back up bill images from Settings regularly. Clearing browser data or losing this device
             will remove local images.
           </div>
           <Button

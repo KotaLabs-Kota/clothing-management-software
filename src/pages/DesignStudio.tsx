@@ -36,7 +36,7 @@ import {
   Sparkles,
   SlidersHorizontal,
   Upload,
-  FileJson,
+  Save,
   CheckCheck,
 } from 'lucide-react';
 import { Button, Modal, Field } from '../components/ui';
@@ -73,6 +73,7 @@ import {
   type Point,
   type View,
 } from '../design/model';
+import { packShopFile, readShopFile } from '../files';
 import '../design/studio.css';
 
 type Tool =
@@ -631,20 +632,22 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
       setExporting(false);
     }
   }
-  function exportEditable() {
-    downloadBlob(
-      new Blob([JSON.stringify(designFile(history.present), null, 2)], {
-        type: 'application/json',
-      }),
-      'KotaLabs-editable-design.json',
-    );
-    setExportMenu(false);
-    toast('Editable design exported. Keep it on a trusted device.');
+  async function saveDesign() {
+    try {
+      downloadBlob(
+        await packShopFile(designFile(history.present), 'design.data'),
+        'KotaLabs-design.zip',
+      );
+      setExportMenu(false);
+      toast('Design file prepared. Keep it safe and use Open saved design to continue later.');
+    } catch {
+      toast('The design could not be saved. Please try again.', 'error');
+    }
   }
   async function importEditable(file: File) {
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error('Choose a design file smaller than 5 MB.');
-      const imported = parseDesignFile(JSON.parse(await file.text()));
+      const imported = parseDesignFile(await readShopFile(file, 'design.data', 5 * 1024 * 1024));
       if (
         history.past.length &&
         !confirm('Replace the current design with this file? You can undo the import.')
@@ -654,7 +657,7 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
       changeView('front');
       clearSelection();
       setTool('select');
-      toast('Editable design opened. Nothing was uploaded.');
+      toast('Saved design opened. Nothing was uploaded.');
     } catch (e) {
       toast((e as Error).message, 'error');
     }
@@ -662,7 +665,7 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
   function newProject() {
     if (
       !confirm(
-        'Start a new design? Export the current design first if you need to keep it. You can undo this change.',
+        'Start a new design? Save the current design first if you need to keep it. You can undo this change.',
       )
     )
       return;
@@ -707,7 +710,7 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
               disabled={exporting}
             >
               <Download size={17} />
-              Export
+              Save / Open
               <ChevronDown size={13} />
             </Button>
             {exportMenu && (
@@ -732,11 +735,11 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
                     <small>Presentation-ready image</small>
                   </div>
                 </button>
-                <button onClick={exportEditable}>
-                  <FileJson size={16} />
+                <button onClick={() => void saveDesign()}>
+                  <Save size={16} />
                   <div>
-                    <b>Editable design (.json)</b>
-                    <small>Open and continue later</small>
+                    <b>Save design</b>
+                    <small>Keep a copy to continue later</small>
                   </div>
                 </button>
                 <button
@@ -747,7 +750,7 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
                 >
                   <Upload size={16} />
                   <div>
-                    <b>Open an editable design</b>
+                    <b>Open saved design</b>
                     <small>Local files only · up to 5 MB</small>
                   </div>
                 </button>
@@ -1281,9 +1284,7 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
             </Field>
             <div className="at-private-note">
               <ShieldCheck size={14} />
-              <span>
-                In-session only. Export an editable file before closing to continue later.
-              </span>
+              <span>In-session only. Save your design before closing to continue later.</span>
             </div>
           </div>
         </aside>
@@ -1299,8 +1300,8 @@ export default function DesignStudio({ active = true }: { active?: boolean }) {
         type="file"
         ref={upload}
         className="sr-only"
-        accept=".json"
-        aria-label="Open editable design file"
+        accept=".zip,.json,application/zip,application/json"
+        aria-label="Open saved design file"
         onChange={(e) => {
           if (e.target.files?.[0]) void importEditable(e.target.files[0]);
           e.target.value = '';

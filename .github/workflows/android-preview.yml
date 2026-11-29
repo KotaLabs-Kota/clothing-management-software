@@ -1,0 +1,52 @@
+name: Android phone preview
+
+on:
+  push:
+    branches: ['arena/df8cb7bf-clothing-management-software']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: npm ci
+      - run: npm test
+      - name: Bundle the local-only phone edition
+        run: npm run android:sync
+      - name: Build and check installable preview
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest
+      - name: Package APK
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/KotaLabs-phone-preview.apk
+          cd artifacts
+          sha256sum KotaLabs-phone-preview.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KotaLabs-phone-preview
+          path: artifacts/
+          retention-days: 14
+          if-no-files-found: error

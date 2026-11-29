@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import JSZip from 'jszip';
 async function studio(page: Page) {
   await page.goto('/#Design%20Studio');
   await expect(page.getByRole('heading', { name: 'The design studio.' })).toBeVisible();
@@ -127,12 +128,13 @@ test('front/back layers, clean customer preview, local editable round trip and v
     page.locator('.at-presentation').getByText('Add back pleat', { exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Back to studio', exact: true }).click();
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Save / Open', exact: true }).click();
   const event = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Editable design (.json)', exact: false }).click();
+  await page.getByRole('button', { name: 'Save design', exact: false }).click();
   const download = await event;
   const bytes = await readFile((await download.path())!);
-  const json = JSON.parse(bytes.toString());
+  const zip = await JSZip.loadAsync(bytes);
+  const json = JSON.parse(await zip.file('design.data')!.async('string'));
   expect(json.design.elements.map((e: { view: string }) => e.view)).toEqual(['front', 'back']);
   expect(json.app).toBe('kotalabs-design');
   page.once('dialog', (d) => d.accept());
@@ -140,12 +142,12 @@ test('front/back layers, clean customer preview, local editable round trip and v
   await expect(page.locator('.at-canvas [data-object]')).toHaveCount(0);
   page.once('dialog', (d) => d.accept());
   await page
-    .getByLabel('Open editable design file')
-    .setInputFiles({ name: 'design.json', mimeType: 'application/json', buffer: bytes });
+    .getByLabel('Open saved design file')
+    .setInputFiles({ name: 'KotaLabs-design.zip', mimeType: 'application/zip', buffer: bytes });
   await expect(page.locator('.at-canvas [data-object]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.locator('.at-canvas [data-object]')).toHaveCount(1);
-  await page.getByLabel('Open editable design file').setInputFiles({
+  await page.getByLabel('Open saved design file').setInputFiles({
     name: 'bad.json',
     mimeType: 'application/json',
     buffer: Buffer.from('{"app":"other"}'),
@@ -162,7 +164,7 @@ test('PNG contains coloured front/back artwork and full design notes reach the t
     .fill('Ivory collar, two back pleats, no chest pocket.');
   await page.getByRole('button', { name: 'Fabric', exact: true }).click();
   await page.getByRole('button', { name: 'Fabric colour: Sage green', exact: true }).click();
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Save / Open', exact: true }).click();
   const event = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export PNG', exact: false }).click();
   const download = await event;

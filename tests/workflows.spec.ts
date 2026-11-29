@@ -75,7 +75,7 @@ test('drawing tools, undo/redo, PNG export and navigation preserve the drawing',
     page.locator('.at-bottom-actions').getByText('2 elements', { exact: false }),
   ).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Save / Open', exact: true }).click();
   await page.getByRole('button', { name: 'Export PNG', exact: false }).click();
   expect((await download).suggestedFilename()).toBe('KotaLabs-clothing-design.png');
   await page.getByRole('button', { name: 'Customers', exact: true }).click();
@@ -90,14 +90,14 @@ test('drawing tools, undo/redo, PNG export and navigation preserve the drawing',
 test('backup export and restore validation', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const event = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'JSON', exact: true }).click();
+  await page.getByRole('button', { name: 'Save backup', exact: true }).click();
   expect((await event).suggestedFilename()).toMatch(/KotaLabs-DEMO-backup/);
-  await page.locator('input[type=file][accept="application/json,.json"]').setInputFiles({
+  await page.getByLabel('Choose shop backup file').setInputFiles({
     name: 'bad.json',
     mimeType: 'application/json',
     buffer: Buffer.from('{"app":"another"}'),
   });
-  await expect(page.getByRole('alert')).toContainText('Invalid backup');
+  await expect(page.getByRole('alert')).toContainText('not a valid KotaLabs shop backup');
   await page.getByLabel('Template field 3').fill('Chest circumference');
   await page.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByRole('status')).toContainText('preferences saved');

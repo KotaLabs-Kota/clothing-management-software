@@ -379,7 +379,7 @@ export function parseDesignFile(value: unknown): Design {
     .safeParse(value);
   if (!parsed.success)
     throw new Error(
-      'This is not a valid KotaLabs editable design. Only .json design files exported by the studio are supported.',
+      'This is not a valid KotaLabs design file. Choose a file created with Save design in the studio.',
     );
   if (
     new Set(parsed.data.design.elements.map((e) => e.id)).size !==

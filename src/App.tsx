@@ -66,6 +66,7 @@ function Workspace() {
     ready,
     user,
     demo,
+    localOnly,
     data,
     customerById,
     online,
@@ -134,7 +135,7 @@ function Workspace() {
     .filter((c) => `${c.name} ${c.phone} ${c.id}`.toLowerCase().includes(search.toLowerCase()))
     .slice(0, 6);
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${localOnly ? 'phone-app' : ''}`}>
       <div
         className={`sidebar-scrim ${mobileMenu ? 'visible' : ''}`}
         onClick={() => setMobileMenu(false)}
@@ -157,7 +158,7 @@ function Workspace() {
           <div>
             <strong>{data.settings[0]?.businessName || 'KotaLabs Tailors'}</strong>
             <span>
-              {demo ? 'Demo workspace' : 'Team workspace'}
+              {localOnly ? 'My shop · this phone' : demo ? 'Demo workspace' : 'Team workspace'}
               <i />
             </span>
           </div>
@@ -212,13 +213,13 @@ function Workspace() {
           </button>
           <button
             className="sidebar-sync"
-            onClick={() => (demo ? navigate('Settings') : void sync())}
+            onClick={() => (demo || localOnly ? navigate('Settings') : void sync())}
           >
             <span className={`sync-dot ${!online || error ? 'offline' : ''}`} />
             <span>
               {!online
                 ? 'Working offline'
-                : demo
+                : demo || localOnly
                   ? 'Saved on this device'
                   : pending
                     ? `${pending} changes to sync`
@@ -342,8 +343,14 @@ function Workspace() {
                 {user?.email ? initials(user.email.slice(0, user.email.indexOf('@'))) : 'KS'}
               </span>
               <span className="profile-text">
-                <b>{demo ? 'KotaLabs Studio' : user?.email?.split('@')[0]}</b>
-                <small>{demo ? 'Shop workspace' : 'Staff account'}</small>
+                <b>
+                  {localOnly
+                    ? data.settings[0]?.businessName || 'My shop'
+                    : demo
+                      ? 'KotaLabs Studio'
+                      : user?.email?.split('@')[0]}
+                </b>
+                <small>{demo || localOnly ? 'Shop workspace' : 'Staff account'}</small>
               </span>
               <ChevronDown size={14} />
             </button>
@@ -361,17 +368,31 @@ function Workspace() {
             </button>
           </div>
         )}
+        {localOnly && (
+          <div className="demo-strip local-strip">
+            <span>
+              <span className="mini-dot" /> ON THIS PHONE
+            </span>
+            <p>Your records stay on this phone. Save a backup regularly.</p>
+            <button onClick={() => navigate('Settings')}>
+              Save a backup
+              <ArrowUpRight size={13} />
+            </button>
+          </div>
+        )}
         {!online && (
           <div className="offline-strip">
             <WifiOff size={15} />
-            You’re offline. Changes are saved on this tablet
-            {demo ? '.' : ' and will sync when you reconnect.'}
+            You’re offline. Changes are saved on this device
+            {demo || localOnly ? '.' : ' and will sync when you reconnect.'}
           </div>
         )}
         {!demo && error && (
           <div className="offline-strip error">
             <AlertCircle size={16} />
-            Sync needs attention. Your pending changes are still on this device.
+            {localOnly
+              ? 'Your phone storage needs attention. Open Settings to review.'
+              : 'Sync needs attention. Your pending changes are still on this device.'}
             <button onClick={() => navigate('Settings')}>Review</button>
           </div>
         )}
@@ -409,6 +430,35 @@ function Workspace() {
           {page === 'Settings' && <Settings />}
         </main>
       </div>
+      {localOnly && (
+        <nav className="phone-nav" aria-label="Phone navigation">
+          {[pages[0], pages[1], pages[4], pages[5]].map((item) => (
+            <button
+              key={item.name}
+              aria-label={`Go to ${item.name}`}
+              aria-current={page === item.name ? 'page' : undefined}
+              onClick={() => navigate(item.name)}
+            >
+              <item.icon size={22} />
+              <span>
+                {item.name === 'Design Studio'
+                  ? 'Design'
+                  : item.name === 'Dashboard'
+                    ? 'Home'
+                    : item.name}
+              </span>
+            </button>
+          ))}
+          <button
+            aria-label="More shop tools"
+            aria-expanded={mobileMenu}
+            onClick={() => setMobileMenu(!mobileMenu)}
+          >
+            <Menu size={22} />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
       {addCustomer && <CustomerForm onClose={() => setAddCustomer(false)} onSaved={setCustomer} />}
       {customer && <CustomerDetail customer={customer} onClose={() => setCustomer(undefined)} />}
       {addOrder && <OrderForm onClose={() => setAddOrder(false)} />}
@@ -434,7 +484,7 @@ function Workspace() {
               {
                 icon: ScanLine,
                 title: '3. Bring old records along',
-                text: 'Photograph a bill, check every extracted value, then save. Photos remain on this tablet.',
+                text: 'Photograph a bill, check every extracted value, then save. Photos remain on this device.',
               },
               {
                 icon: PenTool,

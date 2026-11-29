@@ -15,7 +15,7 @@ export default function BillViewer({ id, onClose }: { id: string; onClose: () =>
         if (b) setBill(b.blob);
         else
           setError(
-            'This original bill is not on this tablet. Restore its image ZIP backup from Settings. Structured measurements are still available.',
+            'This original bill is not on this device. Restore its image ZIP backup from Settings. Structured measurements are still available.',
           );
       })
       .catch((e) => {
@@ -34,7 +34,7 @@ export default function BillViewer({ id, onClose }: { id: string; onClose: () =>
   return (
     <Modal
       title="Original bill photograph"
-      subtitle={`${id.slice(0, 8)} · Kept locally on this tablet`}
+      subtitle={`${id.slice(0, 8)} · Kept locally on this device`}
       onClose={onClose}
       wide
     >

@@ -11,6 +11,7 @@ import {
 import type { User } from 'firebase/auth';
 import {
   firebaseConfigured,
+  localOnly,
   observeAuth,
   openLocal,
   loadData,
@@ -37,6 +38,7 @@ interface Store {
   ready: boolean;
   user: User | null;
   demo: boolean;
+  localOnly: boolean;
   online: boolean;
   syncState: string;
   pending: number;
@@ -158,9 +160,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         tailorById,
         ready,
         user,
-        demo: !firebaseConfigured,
+        demo: !firebaseConfigured && !localOnly,
+        localOnly,
         online,
-        syncState: online ? syncState : 'Offline · saved on this tablet',
+        syncState: localOnly
+          ? 'Saved on this phone'
+          : online
+            ? syncState
+            : 'Offline · saved on this device',
         pending,
         error,
         save,
