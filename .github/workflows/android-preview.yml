@@ -41,7 +41,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          if ! ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest > build.log 2>&1; then
+          if ! ./gradlew --no-daemon --max-workers=2 assembleDebug lintDebug testDebugUnitTest > build.log 2>&1; then
             tail -c 16000 build.log
             echo "::error title=Android build failed::$(tail -c 12000 build.log | tr '\n' ' ')"
             exit 1
