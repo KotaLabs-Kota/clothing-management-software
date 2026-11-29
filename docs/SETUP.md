@@ -32,9 +32,7 @@ For the restricted Linux sandbox, `PACKAGED_CHROMIUM=1 npm run test:e2e` uses th
 3. Copy `.env.example` to `.env.local` and populate the public web-app configuration from Firebase. Use a stable workspace ID, e.g. `kotalabs`.
 4. In Firestore, manually create `workspaces/kotalabs/members/ACTUAL_STAFF_AUTH_UID` with:
 
-   ```json
-   { "active": true, "role": "staff" }
-   ```
+   Set the field **active** to boolean **true** and **role** to the text **staff**.
 
    Use the account's actual UID from Authentication. An owner may be `admin`; currently both roles operate shop records. Membership creation/editing is denied to all browser clients, including admins. Maintain it through the console or separately secured administrative tooling.
 
@@ -45,7 +43,7 @@ For the restricted Linux sandbox, `PACKAGED_CHROMIUM=1 npm run test:e2e` uses th
    npx firebase-tools deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID
    ```
 
-   These commands are operator setup instructions; do not put service-account JSON, admin keys or passwords in the frontend or repository. The `VITE_FIREBASE_*` identifiers are public web-app configuration; **security rules and membership**, not hiding a web API key, protect the data.
+   These commands are operator setup instructions; do not put service-account files, admin keys or passwords in the frontend or repository. The `VITE_FIREBASE_*` identifiers are public web-app configuration; **security rules and membership**, not hiding a web API key, protect the data.
 
 6. Rebuild/restart. The live app requires staff sign-in and starts with an empty, separate UID-scoped local database. Fictional demo records are never seeded into Firestore. Demo backups are explicitly rejected in live mode.
 7. Add the deployment hostname to Firebase Authentication's authorized domains as needed. Use HTTPS in production. Email/password login uses Firebase directly; no application backend is needed.

@@ -28,8 +28,7 @@ jobs:
           java-version: '21'
       - name: Install Android SDK
         run: |
-          # GitHub's Ubuntu image already provides command-line tools and licences.
-          if ! sdkmanager 'platforms;android-36' 'build-tools;36.0.0' > sdk.log 2>&1; then
+          if ! bash scripts/setup-android.sh > sdk.log 2>&1; then
             tail -c 12000 sdk.log
             echo "::error title=Android SDK setup::$(tail -c 6000 sdk.log | tr '\n' ' ')"
             exit 1

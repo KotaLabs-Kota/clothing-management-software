@@ -57,13 +57,11 @@ test.describe('local-only phone edition', () => {
     });
     const replacement = await other.newPage();
     await replacement.goto('/#Settings');
-    await replacement
-      .getByLabel('Choose shop backup file')
-      .setInputFiles({
-        name: download.suggestedFilename(),
-        mimeType: 'application/zip',
-        buffer: bytes,
-      });
+    await replacement.getByLabel('Choose shop backup file').setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: 'application/zip',
+      buffer: bytes,
+    });
     await expect(replacement.getByRole('dialog', { name: 'Review your restore' })).toBeVisible();
     await replacement.getByRole('button', { name: 'Restore new records', exact: true }).tap();
     await replacement.getByRole('button', { name: 'Go to Customers', exact: true }).tap();
