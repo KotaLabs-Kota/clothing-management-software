@@ -52,6 +52,7 @@ test('drawing tools, undo/redo, PNG export and navigation preserve the drawing',
 }) => {
   await page.getByRole('button', { name: 'Design Studio', exact: false }).first().click();
   await page.getByRole('button', { name: 'Shirt front', exact: true }).click();
+  await page.getByRole('button', { name: 'Freehand pen', exact: true }).click();
   const canvas = page.getByLabel('Garment drawing canvas.', { exact: false });
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
@@ -61,20 +62,27 @@ test('drawing tools, undo/redo, PNG export and navigation preserve the drawing',
   await page.mouse.up();
   await expect(page.getByText('1 strokes', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByText('0 strokes', { exact: false })).toBeVisible();
+  await expect(
+    page.locator('.at-bottom-actions').getByText('0 elements', { exact: false }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(page.getByText('1 strokes', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Text annotation', exact: true }).click();
   await page.getByLabel('Annotation', { exact: true }).fill('Add a pocket');
   await page.getByRole('button', { name: 'Place on canvas' }).click();
   await canvas.click({ position: { x: 100, y: 60 } });
-  await expect(page.getByText('2 strokes', { exact: false })).toBeVisible();
+  await expect(
+    page.locator('.at-bottom-actions').getByText('2 elements', { exact: false }),
+  ).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export PNG', exact: true }).click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Export PNG', exact: false }).click();
   expect((await download).suggestedFilename()).toBe('KotaLabs-clothing-design.png');
   await page.getByRole('button', { name: 'Customers', exact: true }).click();
   await page.getByRole('button', { name: 'Design Studio', exact: false }).first().click();
-  await expect(page.getByText('2 strokes', { exact: false })).toBeVisible();
+  await expect(
+    page.locator('.at-bottom-actions').getByText('2 elements', { exact: false }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Send to tailor', exact: true }).click();
   await expect(page.getByText('Clothing design.png', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Share image + message' })).toBeEnabled();
@@ -142,7 +150,7 @@ test('real browser OCR recognizes a printed bill and requires verification befor
   });
   await page.getByRole('button', { name: 'Scan Bills', exact: true }).click();
   await page
-    .locator('input[type=file]')
+    .locator('input[type=file][accept="image/*"]')
     .last()
     .setInputFiles({
       name: 'test-bill.png',

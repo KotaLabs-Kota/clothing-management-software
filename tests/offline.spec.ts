@@ -41,7 +41,7 @@ test('production app shell, saved records and previously loaded OCR work offline
   });
   const upload = async () =>
     await page
-      .locator('input[type=file]')
+      .locator('input[type=file][accept="image/*"]')
       .last()
       .setInputFiles({
         name: 'offline-bill.png',

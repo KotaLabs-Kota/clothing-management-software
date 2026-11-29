@@ -546,11 +546,13 @@ export function ShareDialog({
   measurement,
   order,
   image,
+  designInstructions,
   onClose,
 }: {
   measurement?: Measurement;
   order?: Order;
   image?: Blob;
+  designInstructions?: string;
   onClose: () => void;
 }) {
   const { data, customerById, toast } = useStore();
@@ -571,9 +573,10 @@ export function ShareDialog({
     c = customerById.get(m?.customerId || ''),
     tailor = data.tailors.find((t) => t.id === tid);
   const message =
-    m && c
+    (m && c
       ? orderMessage(c, m, order)
-      : 'Please prepare according to the attached clothing design.';
+      : 'Please prepare according to the attached clothing design.') +
+    (designInstructions ? `\n\nDESIGN DETAILS\n${designInstructions.trim()}` : '');
   async function share(withImage: boolean) {
     setError('');
     try {

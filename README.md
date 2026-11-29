@@ -1,6 +1,6 @@
 # KotaLabs · The tailor’s workspace
 
-A tablet-first tailoring management application built with React, TypeScript, Tailwind, Firebase, IndexedDB, Canvas and a Capacitor Android shell. No custom backend or paid OCR/WhatsApp API.
+A tablet-first tailoring management application built with React, TypeScript, Tailwind, Firebase, IndexedDB, SVG and a Capacitor Android shell. No custom backend or paid OCR/WhatsApp API.
 
 ## Run
 
@@ -17,7 +17,7 @@ The preview binds to `0.0.0.0:5173`. With no Firebase configuration it is an exp
 - Searchable, paginated customers, duplicate-phone detection, profile editing, complete measurement/order history.
 - Garment-specific configurable fields, inches/cm, required/optional validation, previous-value copying and immutable measurement revisions.
 - Camera/upload bill scanner; actual on-device OCR; editable review; mandatory verification; existing-customer matching; original bill images kept **locally**, including interrupted reviews.
-- Stylus/finger drawing, pressure-sensitive pen, eraser, undo/redo, lines, arrows, text, colors, brush sizes, garment templates, PNG export and discard.
+- Garment-first 2D Design Studio: separately colourable garment sections, fabric patterns, front/back views, editable pockets/collars/cuffs/buttons, shapes, pressure-sensitive freehand and annotations. Move/resize/rotate/duplicate, manage layers, undo/redo, clean customer presentation, local editable JSON and PNG export/share. No paid design API or cloud image storage.
 - Saved tailor contacts, formatted WhatsApp measurements, native/Web Share PNG attachments and separate-action fallbacks.
 - Orders with pinned measurement versions, delivery dates, assigned tailors, search/filter and all six status transitions.
 - Local-first transactional saves, persisted outgoing sync queue, server-timestamp incremental Firestore sync, offline feedback and membership-based rules.
@@ -50,3 +50,16 @@ The browser PWA uses self-hosted Tesseract WASM; Google ML Kit runs only in the 
 Bill photos never enter Firestore or cloud storage. Drawings remain temporary, except exported/shared copies. Local records and downloaded backups rely on a **trusted, encrypted, access-controlled tablet/destination**, not an application-encrypted vault. Firestore Spark does **not** provide automatic backups here.
 
 The production build, unit/repository tests and seven production-browser workflows—including offline app/OCR operation, real printed-bill OCR and a 20,000-customer/20,000-measurement local search fixture—have been exercised. Firebase credentials/project, deployed-rule enforcement, physical-tablet behavior and a signed Android APK require the documented operator setup and acceptance tests before real-customer rollout. No cloud deployment or APK build is implied by the local preview.
+
+## Working with the Design Studio
+
+1. Choose a **Shirt, Kurta, Trousers, Blazer, Suit**, or blank canvas. Set collar, sleeve, pocket and button options.
+2. Open **Fabric** for whole-garment colours and solid/stripe/check/dot previews. Select an individual section (or use the fill tool) for contrast collars, cuffs and other panels.
+3. Open **Elements** to add ready-made details, shapes or instruction cards. Select a detail, drag it, and use the corner/round handles to resize/rotate. The properties panel ("Edit detail" on tablets/phones) offers exact sketch coordinates, colours, opacity, flip and layer ordering. Locked details cannot be moved/erased; the eraser removes whole added elements, never garment sections.
+4. Switch **Front / Back** to edit each view independently. Sketch with a stylus or finger, add arrows/text and write tailoring instructions. Undo/redo covers fabric changes and complete gestures. Use the expand control for more space.
+5. Use **Customer preview** for a clean front/back presentation. Export a PNG board, or **Send to tailor** to attach it alongside verified measurements and the design instructions via the existing native share/WhatsApp flow.
+6. **Export → Editable design (.json)** saves a local file you can reopen. Designs survive navigation within the open workspace, but are not autosaved: closing/reloading discards them. Downloaded files are outside the app’s cleanup, backups and privacy controls; keep them on a trusted device.
+
+These are **2D style concepts**, not 3D fitting, automatic measurement generation or scaled cutting patterns. Colours must be confirmed against real fabric. Added detail colours are independent of subsequent base-fabric changes. Changing garment clears added details on both sides (with confirmation and undo). No paid design services or new dependencies were added.
+
+See [the studio guide](docs/DESIGN_STUDIO.md) for shortcuts, limits and design references.
