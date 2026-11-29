@@ -6,7 +6,7 @@
 React + TypeScript + Tailwind / custom design system
  ├─ customer / measurement / order / tailor forms
  ├─ OCR review → explicit staff verification → new measurement
- ├─ SVG studio → in-memory design/history → local JSON / temporary PNG → OS share / download
+ ├─ SVG studio → in-memory design/history → local design files / temporary PNG → OS share / download
  └─ StoreProvider
      ├─ IndexedDB structured collections + atomic outgoing queue
      ├─ IndexedDB bills (original image Blobs; never queued)
@@ -55,7 +55,7 @@ Order statuses are exactly: New, Measurements Completed, Sent to Tailor, Stitchi
 
 The database name includes workspace and authenticated UID. Demo data has a separate `demo` database. Object stores: the five structured collections, `queue`, `meta` (sync cursors), and `bills` (`{id, blob, createdAt}`). Original bill IDs may be referenced in measurements, but image content never enters the queue. Bill originals are saved immediately on capture, before OCR/verification; incomplete scans remain recoverable through Settings → local files. Original files are retained unchanged.
 
-Design documents and undo history live in React memory and survive navigation inside the open workspace. Refresh/closing the page discards them (a browser unload warning is requested after edits). Editable JSON is explicitly downloaded/imported by the user; it is not an autosave or part of structured/bill backups. Strict schema validation rejects unknown properties, external image/markup inputs, duplicate IDs and out-of-range geometry. See `src/design/` for the typed model, vector garment templates, inspector, standalone presentation and lazy-loaded SVG-to-PNG export. A complete pointer gesture commits one history entry; cancelled gestures roll back. Inactive navigation disables studio keyboard handlers. Base-fabric colours/regions are shared across front/back; added element layers belong to one view. PNG exports and share payloads never enter Firestore or IndexedDB. Native image sharing writes an OS-private cache file and grants the receiving app access; exports use the same mechanism. Files older than 24 hours are cleaned on a subsequent launch. The receiving app controls copies it keeps.
+Design documents and undo history live in React memory and survive navigation inside the open workspace. Refresh/closing the page discards them (a browser unload warning is requested after edits). Saved design files is explicitly downloaded/imported by the user; it is not an autosave or part of structured/bill backups. Strict schema validation rejects unknown properties, external image/markup inputs, duplicate IDs and out-of-range geometry. See `src/design/` for the typed model, vector garment templates, inspector, standalone presentation and lazy-loaded SVG-to-PNG export. A complete pointer gesture commits one history entry; cancelled gestures roll back. Inactive navigation disables studio keyboard handlers. Base-fabric colours/regions are shared across front/back; added element layers belong to one view. PNG exports and share payloads never enter Firestore or IndexedDB. Native image sharing writes an OS-private cache file and grants the receiving app access; exports use the same mechanism. Files older than 24 hours are cleaned on a subsequent launch. The receiving app controls copies it keeps.
 
 ## Sync and failure semantics
 
@@ -76,3 +76,11 @@ A cold device hydrates the shop's structured dataset once, then searches locally
 - Membership revocation cannot retract already cached offline records. Device access controls and a managed-device policy remain essential.
 - Top-level keys, access, phone claims, relationships, status enums, lengths and list sizes are enforced in rules. Client/restore schemas additionally validate individual dynamic measurement/template values. Do not turn this trusted-staff app into a public, untrusted self-service API without extending nested-field validation and abuse controls.
 - No record deletion UI, payments/accounting, audit-log service or automatic scheduled backup is included.
+
+## Local phone edition
+
+`VITE_LOCAL_ONLY=true` and native Android platform detection disable Firebase initialization even when public Firebase values are present. A separate `local-device` store starts empty (no demo seeding); writes persist locally without a cloud-upload queue. Native mobile build/sync scripts always select this mode. This is local persistence, not a configured backend or multi-device sync. Do not clear/uninstall the app without backups. Future cloud migration must be explicit and reviewed rather than automatically uploading local records.
+
+Owner-facing backup/design files are ZIP packages containing validated records, created/opened automatically by the app. Legacy file imports remain supported. Package readers cap input and streamed expanded content to resist decompression bombs. Technical serialization is an internal detail, not a shop-owner workflow. Native export uses the OS share/save sheet; choosing a durable destination is required because temporary cache files are cleaned.
+
+Android system-bar/cutout/keyboard insets are applied natively to the content view, including fixed dialogs; phone navigation remains below the content. Test this on the target device before rollout.

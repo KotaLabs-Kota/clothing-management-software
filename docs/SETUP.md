@@ -1,4 +1,6 @@
-# Setup, deployment and tablet handover
+# Setup, deployment and device handover
+
+**Current delivery: local-only phone edition for Vivo T4x.** See [PHONE_APP.md](PHONE_APP.md) first. Firebase/backend setup below is optional future work, not required for the phone app. The Android build deliberately ignores Firebase configuration and starts an empty shop.
 
 ## 1. Local development / honest demo mode
 
@@ -45,7 +47,7 @@ For the restricted Linux sandbox, `PACKAGED_CHROMIUM=1 npm run test:e2e` uses th
 
    These commands are operator setup instructions; do not put service-account JSON, admin keys or passwords in the frontend or repository. The `VITE_FIREBASE_*` identifiers are public web-app configuration; **security rules and membership**, not hiding a web API key, protect the data.
 
-6. Rebuild/restart. The live app requires staff sign-in and starts with an empty, separate UID-scoped local database. Fictional demo records are never seeded into Firestore. Demo JSON backups are explicitly rejected in live mode.
+6. Rebuild/restart. The live app requires staff sign-in and starts with an empty, separate UID-scoped local database. Fictional demo records are never seeded into Firestore. Demo backups are explicitly rejected in live mode.
 7. Add the deployment hostname to Firebase Authentication's authorized domains as needed. Use HTTPS in production. Email/password login uses Firebase directly; no application backend is needed.
 8. After login, create one real/test-approved customer and measurement; verify both in the Firebase console. Use a second authorized account/device to check sync. Remove this test data through administrator tooling only when appropriate—there is no delete workflow in the client.
 
@@ -86,11 +88,11 @@ A Capacitor Android project is included. Native platform detection switches the 
 
 ```sh
 npm ci
-npm run android:sync      # production web build + Capacitor plugin/asset sync
+npm run android:sync      # LOCAL-ONLY phone build + Capacitor plugin/asset sync
 npm run android:open      # open Android Studio
 ```
 
-Use Android Studio with JDK 21, Android SDK/API 36 and the generated Gradle wrapper. The native min SDK is 24 (Android 7+). Confirm the existing tablet's Android version. Resolve the native dependencies over an unrestricted development connection, select the tablet, build a debug APK for acceptance testing, then create a properly signed release APK/AAB using your own signing key. Keep signing files out of Git. This sandbox lacks the Android SDK/JDK, so **an APK has not been built or device-tested**.
+Use Android Studio with JDK 21, Android SDK/API 36 and the generated Gradle wrapper. The native min SDK is 24 (Android 7+). The first physical-device target is the Vivo T4x; test its installed Android/WebView version. Resolve the native dependencies over an unrestricted development connection, select the tablet, build a debug APK for acceptance testing, then create a properly signed release APK/AAB using your own signing key. Keep signing files out of Git. The sandbox lacks the Android SDK/JDK; the Android phone preview workflow builds the debug APK on GitHub. Check that workflow for the actual build outcome. Physical-device testing is still required.
 
 Native sharing writes PNG/exports into private cache folders and opens Android's share/save sheet. Select WhatsApp and the tailor there. Android cannot guarantee which installed apps accept text + image together; the UI also offers a direct text-only `wa.me` link. The web cannot preselect a WhatsApp contact for an image. Confirm the actual send in WhatsApp; the app does not claim delivery or automatically advance order status.
 
@@ -102,13 +104,13 @@ Native protections: OS application backups disabled, cleartext network traffic d
 
 **Spark does not supply automatic backups for this app.** The shop must operate its own manual backup routine.
 
-- End of each working day: export full structured JSON from Settings and copy it to a trusted encrypted drive/device.
+- End of each working day: export a shop backup using Settings → Save backup and copy it to a trusted encrypted drive/device.
 - Export CSVs for spreadsheet/report use; they are not the lossless restore format. CSV values are quoted and spreadsheet formula prefixes neutralized.
 - Export local bill images separately as ZIP. Large libraries are split into individually selectable batches (up to 25 photos / 50 MB). **Download every batch.** This avoids a single multi-gigabyte ZIP exhausting an Android tablet's memory when migrating ~2,000 bills.
 - Backups are not application-encrypted. They contain customer personal information; restrict access, use encrypted destinations, and do not casually send them through WhatsApp or public links.
-- On a replacement tablet, sign in to the same workspace and wait for cloud sync, then restore missing structured records using JSON and restore **each** bill ZIP. Bill IDs reconnect original photographs to measurement records.
-- JSON restore is schema/reference validated, reviewed first, additive, and atomic locally. Existing IDs are kept unchanged. Conflicting phone IDs are rejected. This is deliberately not a destructive overwrite/rollback tool.
-- If live Firestore itself was lost, an administrator must first restore memberships/rules, then import JSON into an empty workspace and allow the outgoing queue to finish.
+- On a replacement tablet, sign in to the same workspace and wait for cloud sync, then restore missing shop records using a saved backup file and restore **each** bill ZIP. Bill IDs reconnect original photographs to measurement records.
+- Backup restore is schema/reference validated, reviewed first, additive, and atomic locally. Existing IDs are kept unchanged. Conflicting phone IDs are rejected. This is deliberately not a destructive overwrite/rollback tool.
+- If live Firestore itself was lost, an administrator must first restore memberships/rules, then restore a shop backup into an empty workspace and allow the outgoing queue to finish.
 - ZIP restores validate manifest, image MIME types, IDs and size limits. Limit each archive to 250 MB. Do not import files from untrusted sources.
 - Open several restored customer histories and original bill images before retiring the old tablet.
 - Drawings are intentionally temporary and not included in structured or bill backups. Export designs when they need to be retained.
@@ -130,6 +132,6 @@ Recommended trusted-device controls: encrypted Android storage, strong screen lo
 - [ ] Test stylus pressure, pointer capture, finger mode, palm rejection using stylus-only mode, erasing, text/arrows, undo/redo, PNG export.
 - [ ] Test WhatsApp text and PNG with the real saved tailor contact. Confirm attachments and recipient manually.
 - [ ] Test order filters, all six status transitions and customer histories.
-- [ ] Test restore of structured JSON and **all image ZIP batches** on a second tablet.
+- [ ] Test restore of shop-record backups and **all image ZIP batches** on a second tablet.
 - [ ] Confirm local storage capacity, daily backup responsibility, privacy policy and retention/access procedures.
 - [ ] Native option: build/sign/install APK and verify ML Kit and Android sharing offline.

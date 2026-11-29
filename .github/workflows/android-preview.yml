@@ -17,18 +17,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+        run: |
+          # GitHub's Ubuntu image already provides command-line tools and licences.
+          if ! sdkmanager 'platforms;android-36' 'build-tools;36.0.0' > sdk.log 2>&1; then
+            tail -c 12000 sdk.log
+            echo "::error title=Android SDK setup::$(tail -c 6000 sdk.log | tr '\n' ' ')"
+            exit 1
+          fi
       - run: npm ci
       - run: npm test
       - name: Bundle the local-only phone edition
@@ -37,7 +42,12 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest
+          if ! ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest > build.log 2>&1; then
+            tail -c 16000 build.log
+            echo "::error title=Android build failed::$(tail -c 12000 build.log | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -n 20 build.log
       - name: Package APK
         run: |
           mkdir -p artifacts

@@ -17,11 +17,11 @@ The preview binds to `0.0.0.0:5173`. With no Firebase configuration it is an exp
 - Searchable, paginated customers, duplicate-phone detection, profile editing, complete measurement/order history.
 - Garment-specific configurable fields, inches/cm, required/optional validation, previous-value copying and immutable measurement revisions.
 - Camera/upload bill scanner; actual on-device OCR; editable review; mandatory verification; existing-customer matching; original bill images kept **locally**, including interrupted reviews.
-- Garment-first 2D Design Studio: separately colourable garment sections, fabric patterns, front/back views, editable pockets/collars/cuffs/buttons, shapes, pressure-sensitive freehand and annotations. Move/resize/rotate/duplicate, manage layers, undo/redo, clean customer presentation, local editable JSON and PNG export/share. No paid design API or cloud image storage.
+- Garment-first 2D Design Studio: separately colourable garment sections, fabric patterns, front/back views, editable pockets/collars/cuffs/buttons, shapes, pressure-sensitive freehand and annotations. Move/resize/rotate/duplicate, manage layers, undo/redo, clean customer presentation, saved design files and PNG export/share. No paid design API or cloud image storage.
 - Saved tailor contacts, formatted WhatsApp measurements, native/Web Share PNG attachments and separate-action fallbacks.
 - Orders with pinned measurement versions, delivery dates, assigned tailors, search/filter and all six status transitions.
 - Local-first transactional saves, persisted outgoing sync queue, server-timestamp incremental Firestore sync, offline feedback and membership-based rules.
-- JSON/CSV structured exports, reviewed additive JSON restore, batched local-bill ZIP backup/restore, original-image viewer.
+- Simple shop-backup files, spreadsheet reports and reviewed restore, batched local-bill ZIP backup/restore, original-image viewer.
 - Installable PWA with self-hosted fonts/OCR assets and a production offline app shell.
 - Native Android source with real ML Kit integration, OS sharing/export, private share cache and screen-capture protection.
 
@@ -58,8 +58,16 @@ The production build, unit/repository tests and seven production-browser workflo
 3. Open **Elements** to add ready-made details, shapes or instruction cards. Select a detail, drag it, and use the corner/round handles to resize/rotate. The properties panel ("Edit detail" on tablets/phones) offers exact sketch coordinates, colours, opacity, flip and layer ordering. Locked details cannot be moved/erased; the eraser removes whole added elements, never garment sections.
 4. Switch **Front / Back** to edit each view independently. Sketch with a stylus or finger, add arrows/text and write tailoring instructions. Undo/redo covers fabric changes and complete gestures. Use the expand control for more space.
 5. Use **Customer preview** for a clean front/back presentation. Export a PNG board, or **Send to tailor** to attach it alongside verified measurements and the design instructions via the existing native share/WhatsApp flow.
-6. **Export → Editable design (.json)** saves a local file you can reopen. Designs survive navigation within the open workspace, but are not autosaved: closing/reloading discards them. Downloaded files are outside the app’s cleanup, backups and privacy controls; keep them on a trusted device.
+6. **Save / Open → Save design** saves a local file you can reopen. Designs survive navigation within the open workspace, but are not autosaved: closing/reloading discards them. Downloaded files are outside the app’s cleanup, backups and privacy controls; keep them on a trusted device.
 
 These are **2D style concepts**, not 3D fitting, automatic measurement generation or scaled cutting patterns. Colours must be confirmed against real fabric. Added detail colours are independent of subsequent base-fabric changes. Changing garment clears added details on both sides (with confirmation and undo). No paid design services or new dependencies were added.
 
 See [the studio guide](docs/DESIGN_STUDIO.md) for shortcuts, limits and design references.
+
+## Phone edition — Vivo T4x first
+
+The Android package now runs **local-only**, with an empty shop, persistent on-device records and a reachable phone navigation bar. It does not require sign-in or connect to Firebase; backend/sync and a dedicated tablet release are deferred. Existing cloud-ready source remains for later integration, not activated by this phone build.
+
+Shop owners use **Save backup / Choose backup file** and **Save design / Open saved design**. Files are packaged automatically; no code editor, technical file format knowledge or manual editing is required. Older saved files are still supported. Records, bill photos and designs use separate save actions.
+
+See [PHONE_APP.md](docs/PHONE_APP.md) for install/build instructions and the device test checklist. The Android workflow produces an installable **debug preview**, not a production-signed store release. Back up before uninstalling or replacing any test build.
