@@ -352,8 +352,13 @@ test('reopened linked bill shows only the saved designs from its order, with ful
   await page.getByRole('button', { name: 'View / share bill', exact: true }).click();
   const bill = page.getByRole('dialog', { name: 'Customer bill', exact: true });
   await expect(bill.getByAltText(/Saved order design/)).toHaveCount(2);
-  for (const width of [1024, 390, 320]) {
+  for (const width of [1366, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
+    const totals = (await bill.locator('.nb-totals').boundingBox())!;
+    const designsHeading = (await bill
+      .getByRole('heading', { name: 'Saved designs', exact: true })
+      .boundingBox())!;
+    expect(Math.abs(totals.x - designsHeading.x)).toBeLessThan(1);
     const cards = bill.locator('.nb-saved-design-card');
     await expect(cards).toHaveCount(2);
     for (const card of await cards.all()) {

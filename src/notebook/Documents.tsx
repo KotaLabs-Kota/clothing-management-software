@@ -201,7 +201,7 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
     };
   }, [bill.id]);
   return (
-    <div className="nb-form">
+    <div className="nb-form nb-bill-document">
       <h3>
         {bill.bill_number} · {bill.bill_date}
       </h3>
