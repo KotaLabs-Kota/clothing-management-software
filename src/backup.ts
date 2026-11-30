@@ -89,7 +89,7 @@ export function parseBackup(input: unknown) {
   const result = backupSchema.safeParse(input);
   if (!result.success)
     throw new Error(
-      `Invalid backup: ${result.error.issues[0]?.path.join('.')} — ${result.error.issues[0]?.message}`,
+      'This is not a valid KotaLabs shop backup. Please choose the file created with Save backup.',
     );
   for (const [name, records] of Object.entries(result.data.data)) {
     if (new Set(records.map((r) => r.id)).size !== records.length)

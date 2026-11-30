@@ -1,0 +1,14 @@
+name = "kotalabs-private-measurements"
+main = "src/entry.ts"
+compatibility_date = "2026-11-28"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "MEASUREMENTS"
+bucket_name = "kotalabs-measurements-private"
+
+[vars]
+# Set these to your actual project and exact frontend origins before deploying.
+SUPABASE_URL = ""
+ALLOWED_ORIGINS = "https://clothing-management-software.vercel.app,https://localhost"
+# SUPABASE_SERVICE_ROLE_KEY is a Worker secret, never a [vars] value or VITE_ variable.

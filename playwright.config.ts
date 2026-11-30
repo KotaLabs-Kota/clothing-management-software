@@ -26,10 +26,17 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   use: {
-    baseURL: process.env.TEST_URL || 'http://localhost:5173',
+    baseURL: process.env.TEST_URL || 'http://localhost:5190',
     viewport: { width: 1366, height: 1024 },
     launchOptions,
   },
-  webServer: { command: 'npm run dev', url: 'http://localhost:5173', reuseExistingServer: true },
+  webServer: {
+    command:
+      process.env.TEST_BUILT_PWA === '1'
+        ? 'npm run preview -- --port 5190'
+        : 'VITE_SUPABASE_URL=https://notebook-test.supabase.co VITE_SUPABASE_ANON_KEY=test-public-key VITE_MEASUREMENTS_API_URL=https://photos.test npm run dev -- --port 5190',
+    url: 'http://localhost:5190',
+    reuseExistingServer: !process.env.CI,
+  },
   reporter: 'list',
 });

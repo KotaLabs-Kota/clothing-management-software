@@ -1,37 +1,28 @@
-# Design Studio: employee and customer workflow
+# Order designs and drawing pad
 
-The studio is a local-only 2D garment concept tool. It does not generate cutting patterns or derive fit from measurements. All templates are built-in SVG; no image generation service, external font/image fetch or paid API is required.
+The former garment studio remains removed from active navigation. There are no templates, fabrics or separate design gallery to configure.
 
-## Controls
+In **New Order**, after choosing the customer's measurement photograph:
 
-- **Garment:** Shirt, Kurta, Trousers, Blazer, Suit, Blank canvas. Collar, sleeve, chest pocket and button options alter the template. A garment switch clears added objects on both sides after confirmation and is undoable.
-- **Fabric:** 12 presets, custom colour, solid/pinstripe/check/dot pattern. Colours can target the entire garment or separate body/sleeve/cuff/collar/lapel/yoke/pocket/trouser/waistband sections where available. Whole-garment recolouring resets contrast sections. Added objects keep their independent colours.
-- **Elements:** patch/flap/welt pockets, point/mandarin collars, cuffs, individual buttons/button rows, stitching, rectangles, ellipses, triangles, lines, arrows, text and instruction cards. Adding a replacement front collar/pocket/button row disables its built-in counterpart.
-- **Tools:** select/move, pressure-sensitive pen, whole-object eraser, fill, shapes, lines/arrows and text. Pen stays active after drawing; placed shapes/text return to selection. Turn finger drawing off to restrict pen/eraser input to a stylus/mouse (not a hardware palm-rejection guarantee).
-- **Selection:** drag to move, corner handle to resize, round handle to rotate. Hold Shift to snap rotation to 15°. Properties expose position, dimensions, angle, fill/outline, weight, opacity, flip, forward/backward, lock, duplicate and delete. These dimensions are sketch coordinates, not physical measurements.
-- **Layers:** select, hide/show and lock/unlock the current view’s added details. Hidden objects do not appear in customer preview/export. Locked objects cannot be moved, recoloured or erased until unlocked; duplicating creates an unlocked copy.
-- **View:** front/back object lists are separate. Fabric/template settings and tailoring notes apply to the garment. Fit/zoom, alignment grid and expanded workspace help with detailed placement. On smaller screens open **Edit detail** for the property sheet; the mobile library can collapse to leave more canvas space.
-- **Keyboard:** Ctrl/Cmd+Z undo; Ctrl/Cmd+Shift+Z redo; Ctrl/Cmd+D duplicate selected detail; Delete/Backspace delete; arrow keys nudge 1 px (Shift: 10 px); Escape clear selection/exit expanded view. Text entry and dialogs do not trigger canvas shortcuts; shortcuts are inactive on other app pages. Escape leaves customer preview.
+1. Use **Choose design images** to select several gallery photos at once, or **Take design photo** repeatedly to add camera shots one at a time. Camera capture depends on the device/browser; desktop may offer a file picker.
+2. New selections append rather than replace earlier images. Review thumbnails and use **Remove design N** to remove a draft attachment. Photos use the existing JPEG preparation settings. Processing is sequential; invalid files report errors without discarding valid ones.
+3. Alternatively, draw with finger/stylus. Pen/eraser, basic colour/thickness and undo/redo work per gesture. The pad's **Add design photo** changes its single background; the separate controls above add independent attachments.
+4. **Use this design** adds a PNG drawing to the selection; repeat to add another drawing. Clear affects the pad, not already selected images. Only selected images are uploaded, and only on **Save order**.
+5. Choose **Continue with designs**, enter notes, review all images, and **Save order**. All selected uploads must be confirmed and atomically linked before the order is shown as saved. Partial failures keep the draft and stable retry IDs. Do not close the app mid-retry.
+6. In **Create Bill**, explicitly select that order under **Link an order (optional)**. Reopening the bill under Customers → Bills shows the saved designs for exactly that order. Full-size viewing/download works privately. A bill with no linked order has no design attachments; an old order without saved designs shows an honest empty state.
 
-## Presentation and handoff
+The bill's **in-app view** shows saved designs. The existing downloadable/shared **PDF contains billing details only**, not images or a public access link. This is not a customer portal or an unauthenticated bill URL.
 
-**Customer preview** removes selection handles, grid and tools. Choose front, back or both. The PNG export uses a self-contained SVG rasterized at 2×, white background, title, tailoring notes and disclaimers. Notes expand the sheet height instead of being silently clipped. Text elements fit within their own box: resize the box if a long annotation is cut off.
+## Persistence and privacy
 
-**Send to tailor** makes a PNG and opens the existing sharing dialog. Optionally choose a verified measurement record and a saved tailor. The message includes the design title, garment, base-fabric colour/pattern and tailoring instructions; contrast colours and annotations are visible on the attached image. Native/Web Share recipient selection remains controlled by the OS. Where combined image-and-text share is unsupported, download the image and use the separate WhatsApp message action. The app cannot confirm delivery.
+Supabase `order_designs` stores owner/customer/order references, position, MIME type, key/hash and pending/ready state; actual JPEG/PNG bytes live in the existing private R2 bucket. Authenticated Worker `/designs/{uuid}` checks the end user's permission through `notebook_design_access` on every request. Owner isolation, pause denial and audited read-only admin inspection apply to designs as to measurements. No new paid integration is introduced, but stored designs add R2 storage/upload/read usage and database activity.
 
-## Persistence, privacy and limits
+Unsaved selections and unselected canvas/backgrounds remain memory-only. Previously discarded temporary designs cannot be recovered. No automatic deletion/retention is introduced. Uploaded but unlinked reservations can remain if an order save fails or a draft is abandoned; these are hidden from normal viewing and retained for retry rather than silently deleted. Do not assume abandoning a partially uploaded draft frees storage. Once linked, image associations are immutable through the API.
 
-Designs are session-only. Internal navigation preserves the open design; closing, refreshing, signing out or switching workspace may discard it. Browser unload warnings are best-effort and cannot guarantee mobile OS process survival. Export **Editable design (.json)** and reopen it from the Export menu to continue later. PNGs are for presentation, not editable imports. Import replacement is confirmed and undoable.
+Reports record backups include design references; saved-design image batches are downloaded separately from measurement batches. Shared/exported copies remain the recipient/device owner's responsibility. Existing legacy studio files are not converted or deleted.
 
-No design or bill image goes to Firestore/cloud storage. JSON/PNG downloads and copies kept by WhatsApp/other receiving apps are user-managed and outside automatic app cleanup. Do not include unnecessary customer PII in sketches or exports. Normal structured JSON/CSV and bill backups do not include studio designs.
+## Rollout and acceptance
 
-Limits: 200 added objects per design, 3,000 points per freehand stroke, 60 undo snapshots, title 80 characters, instructions 2,000 characters, text 500 characters per object, editable-file import 5 MB. Import validates version, shape kinds, colours, finite bounded geometry and unique IDs; external assets/scripts are not supported. Long dense drawings may still be expensive on older tablets—split complex designs into separate local files.
+Apply the additive `notebook_order_designs` migration once. Update the existing Worker with the freshly compiled bundle; preserve its existing binding/variables/secrets. `/control-version` must retain `protocol: notebook-control-v1` and include `features: [order-designs-v1]`. The app refuses design saves against an older Worker rather than silently losing images. No-design order saves remain possible. Do not change the administrator's current pause state during rollout.
 
-## Design references
-
-- [Tailornova garment exploration](https://tailornova.com/explore): garment choices and instant fabric/style previews informed the garment-first workflow. This app does **not** reproduce Tailornova’s pattern-drafting or 3D functionality.
-- [Techpacker sketch comments](https://techpacker.com/blog/tech-packs/fashion-sketch-tag-comments/): technical flat sketches and visible construction instructions informed the front/back presentation and instruction cards. No paid API or service is integrated.
-
-## Validation boundaries
-
-Automated model/export tests cover history, transforms, view isolation, local JSON validation and safe SVG presentation. Browser tests cover editing, touch gestures/cancellation, mobile property sheets, PNG pixel output, notes sharing and existing customer/order/backup/offline workflows. Actual Android stylus pressure, palm rejection, WhatsApp delivery and device-specific share behavior still need physical-device testing; no APK build or Firebase deployment is implied by these checks.
+Automated coverage includes real SQL linking/retry/rollback/RLS/pause/admin audit, Worker JPEG/PNG validation and private delivery, and mocked-browser multi-select/camera append, mixed invalid input, retry IDs, bill reopening after reload, correct order filtering and old-Worker failure. Physical Android camera/WhatsApp and live R2 upload/reopen checks remain required.

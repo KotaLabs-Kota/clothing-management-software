@@ -1,0 +1,65 @@
+name: Android notebook preview
+
+on:
+  push:
+    branches: ['arena/df8cb7bf-clothing-management-software']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK
+        run: |
+          if ! bash scripts/setup-android.sh > sdk.log 2>&1; then
+            tail -c 12000 sdk.log
+            echo "::error title=Android SDK setup::$(tail -c 6000 sdk.log | tr '\n' ' ')"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm test
+      - name: Bundle the authenticated notebook
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_MEASUREMENTS_API_URL: ${{ vars.VITE_MEASUREMENTS_API_URL }}
+        run: npm run android:sync
+      - name: Build and check installable preview
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --max-workers=2 assembleDebug lintDebug testDebugUnitTest > build.log 2>&1; then
+            tail -c 16000 build.log
+            echo "::error title=Android build failed::$(tail -c 12000 build.log | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -n 20 build.log
+      - name: Package APK
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/KotaLabs-phone-preview.apk
+          cd artifacts
+          sha256sum KotaLabs-phone-preview.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KotaLabs-phone-preview
+          path: artifacts/
+          retention-days: 14
+          if-no-files-found: error

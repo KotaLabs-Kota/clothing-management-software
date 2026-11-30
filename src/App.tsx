@@ -1,548 +1,696 @@
-import { useEffect, useState, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { setCacheOwner } from './notebook/cache';
+import { useEffect, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import {
-  LayoutDashboard,
+  BookOpen,
   Users,
-  Ruler,
-  ScanLine,
-  PenTool,
-  ShoppingBag,
-  Scissors,
-  Settings as SettingsIcon,
-  Search,
-  Bell,
-  ChevronDown,
   Plus,
-  HelpCircle,
+  ReceiptText,
+  FileDown,
+  LogOut,
+  Search,
+  Scissors,
   ArrowUpRight,
-  Menu,
-  X,
-  WifiOff,
-  CheckCheck,
-  ChevronRight,
-  Sparkles,
-  CircleCheck,
-  AlertCircle,
-  LogIn,
-  LoaderCircle,
-  RefreshCcw,
-  Download,
+  CalendarDays,
+  Info,
+  Clock3,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { StoreProvider, useStore } from './store';
-import { firebaseConfigured, login } from './db';
+import { Button, Field, ErrorBox } from './components/ui';
 import { cleanNativeShareCache } from './native';
-import { initials, today, type Customer, type Order } from './types';
-import { Button, Avatar, Modal, Field, ErrorBox, Empty } from './components/ui';
-import { CustomerForm, OrderForm } from './components/forms';
-import Dashboard from './pages/Dashboard';
-import Customers, { CustomerDetail, Measurements } from './pages/Customers';
-import Orders, { Tailors } from './pages/Orders';
-import Scanner from './pages/Scanner';
-import DesignStudio from './pages/DesignStudio';
-import Settings from './pages/Settings';
-const pages = [
-  { name: 'Dashboard', icon: LayoutDashboard },
+import * as api from './notebook/repository';
+import { CustomerDetail, CustomerPicker } from './notebook/Customers';
+import type { Customer } from './notebook/model';
+import NewOrder from './notebook/NewOrder';
+import Billing from './notebook/Billing';
+import Reports from './notebook/Reports';
+import { AccessBoundary, privateAdminRoute } from './notebook/Admin';
+const navigation = [
+  { name: 'Dashboard', icon: BookOpen },
   { name: 'Customers', icon: Users },
-  { name: 'Measurements', icon: Ruler },
-  { name: 'Scan Bills', icon: ScanLine },
-  { name: 'Design Studio', icon: PenTool },
-  { name: 'Orders', icon: ShoppingBag },
-  { name: 'Tailors', icon: Scissors },
-  { name: 'Settings', icon: SettingsIcon },
-];
-const hashPage = () => {
-  const n = decodeURIComponent(location.hash.slice(1) || 'Dashboard');
-  return pages.some((p) => p.name === n) ? n : 'Dashboard';
+  { name: 'New Order', icon: Plus },
+  { name: 'Create Bill', icon: ReceiptText },
+  { name: 'Reports', icon: FileDown },
+] as const;
+type Page = (typeof navigation)[number]['name'];
+function route() {
+  let hash = '';
+  try {
+    hash = decodeURIComponent(location.hash.slice(1));
+  } catch {
+    /* Invalid bookmarks fall back to dashboard. */
+  }
+  const [requested, id] = hash.split('/');
+  const aliases: Record<string, Page> = {
+    Measurements: 'Customers',
+    'Scan Bills': 'Customers',
+    Tailors: 'Customers',
+    Settings: 'Reports',
+    'Design Studio': 'New Order',
+  };
+  return {
+    page: (navigation.some((p) => p.name === requested)
+      ? requested
+      : aliases[requested] || 'Dashboard') as Page,
+    id: requested === 'Customers' && /^[a-f0-9-]{36}$/i.test(id || '') ? id : undefined,
+  };
+}
+export type AppUpdates = {
+  needRefresh: boolean;
+  updateServiceWorker: (reloadPage?: boolean) => Promise<void>;
 };
 export default function App() {
-  return (
-    <StoreProvider>
-      <Workspace />
-    </StoreProvider>
-  );
-}
-function Workspace() {
-  const {
-    ready,
-    user,
-    demo,
-    data,
-    customerById,
-    online,
-    syncState,
-    pending,
-    error,
-    sync,
-    notification,
-  } = useStore();
-  const [page, setPage] = useState(hashPage),
-    [customer, setCustomer] = useState<Customer>(),
-    [addCustomer, setAddCustomer] = useState(false),
-    [addOrder, setAddOrder] = useState(false),
-    [order, setOrder] = useState<Order>(),
-    [search, setSearch] = useState(''),
-    [searchOpen, setSearchOpen] = useState(false),
-    [notifications, setNotifications] = useState(false),
-    [help, setHelp] = useState(false),
-    [mobileMenu, setMobileMenu] = useState(false);
-  const searchRef = useRef<HTMLDivElement>(null);
+  // Register outside Workspace: login, paused and admin screens must detect new builds too.
   const {
     needRefresh: [needRefresh],
-    offlineReady: [offlineReady],
     updateServiceWorker,
   } = useRegisterSW();
+  const updates = { needRefresh, updateServiceWorker };
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const check = () => {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r?.update())
+        .catch(() => {});
+    };
+    const timer = window.setInterval(check, 5 * 60 * 1000);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('online', check);
+    };
+  }, []);
+  const [session, setSession] = useState<Session | null>(null),
+    [authReady, setAuthReady] = useState(!api.configured),
+    [authError, setAuthError] = useState('');
   useEffect(() => {
     void cleanNativeShareCache();
-  }, []);
-  useEffect(() => {
-    const listener = () => {
-      setPage(hashPage());
-      setMobileMenu(false);
-      window.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', listener);
-    const click = (e: MouseEvent) => {
-      if (!searchRef.current?.contains(e.target as Node)) setSearchOpen(false);
-    };
-    document.addEventListener('mousedown', click);
+    if (!api.supabase) return;
+    let live = true;
+    api.supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (live) {
+          setCacheOwner(data.session?.user.id || null);
+          setSession(data.session);
+          setAuthReady(true);
+          if (error) setAuthError(error.message);
+        }
+      })
+      .catch(() => {
+        if (live) {
+          setAuthReady(true);
+          setAuthError('Sign-in could not be checked. Please retry.');
+        }
+      });
+    const { data } = api.supabase.auth.onAuthStateChange((_, s) => {
+      setCacheOwner(s?.user.id || null);
+      setSession(s);
+      setAuthReady(true);
+    });
     return () => {
-      window.removeEventListener('hashchange', listener);
-      document.removeEventListener('mousedown', click);
+      live = false;
+      data.subscription.unsubscribe();
     };
   }, []);
-  const navigate = (p: string) => {
-    location.hash = encodeURIComponent(p);
-    setPage(p);
-    setMobileMenu(false);
-    setNotifications(false);
-    window.scrollTo(0, 0);
-  };
-  if (firebaseConfigured && !user) return <Login />;
-  if (!ready)
+  if (!authReady)
     return (
-      <div className="app-loading">
-        <div className="brand-logo">
-          <Scissors size={30} />
-        </div>
-        <h2>KotaLabs</h2>
-        <LoaderCircle size={23} className="spin" />
-        <p>{error || 'Getting your workspace ready…'}</p>
+      <div className="nb-login">
+        <p>Opening your shop…</p>
       </div>
     );
-  const due = data.orders.filter((o) => o.deliveryDate <= today() && o.status !== 'Delivered');
-  const matches = data.customers
-    .filter((c) => `${c.name} ${c.phone} ${c.id}`.toLowerCase().includes(search.toLowerCase()))
-    .slice(0, 6);
+  if (api.configured && !session) return <Login error={authError} />;
+  if (session)
+    return (
+      <AccessBoundary key={session.user.id} updates={updates}>
+        <Workspace signedIn updates={updates} />
+      </AccessBoundary>
+    );
+  return <Workspace key="setup" signedIn={false} updates={updates} />;
+}
+function Login({ error: initial }: { error: string }) {
+  const [email, setEmail] = useState(''),
+    [password, setPassword] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(initial);
   return (
-    <div className="app-shell">
-      <div
-        className={`sidebar-scrim ${mobileMenu ? 'visible' : ''}`}
-        onClick={() => setMobileMenu(false)}
-      />
-      <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
-        <button
-          className="brand"
-          onClick={() => navigate('Dashboard')}
-          aria-label="KotaLabs dashboard"
-        >
-          <span className="brand-logo">
-            <Scissors size={25} />
+    <div className="nb-login">
+      <form
+        className="nb-panel nb-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError('');
+          try {
+            const { error } = await api.client().auth.signInWithPassword({ email, password });
+            if (error) throw error;
+          } catch {
+            setError(
+              'Could not sign in. Check your email and password, or contact the shop owner.',
+            );
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <span className="nb-login-mark">
+          <Scissors size={30} />
+        </span>
+        <span className="nb-eyebrow">
+          {privateAdminRoute() ? 'RESTRICTED ACCESS' : 'YOUR EVERYDAY TAILORING COMPANION'}
+        </span>
+        <h1>
+          {privateAdminRoute() ? 'Administrator sign-in' : 'Welcome to KotaLabs'}
+          <span className="nb-brand-dot">.</span>
+        </h1>
+        <p>
+          {privateAdminRoute()
+            ? 'Sign in with your provisioned administrator account.'
+            : 'Good to see you. Sign in to open your shop notebook.'}
+        </p>
+        <ErrorBox error={error} />
+        <Field label="Email">
+          <input
+            required
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field label="Password">
+          <input
+            required
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
+        <Button type="submit" loading={busy}>
+          Sign in
+        </Button>
+        <p>
+          Accounts and password resets are managed by the shop owner. There is no public sign-up.
+        </p>
+      </form>
+    </div>
+  );
+}
+function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdates }) {
+  const [current, setCurrent] = useState(route),
+    [selected, setSelected] = useState<Customer>(),
+    [error, setError] = useState(''),
+    [online, setOnline] = useState(navigator.onLine),
+    [orderSeed, setOrderSeed] = useState<Customer>(),
+    [billSeed, setBillSeed] = useState<Customer>(),
+    [orderKey, setOrderKey] = useState(0),
+    [billKey, setBillKey] = useState(0);
+  const { needRefresh, updateServiceWorker } = updates;
+  useEffect(() => {
+    const change = () => {
+        setCurrent(route());
+        setError('');
+        window.scrollTo(0, 0);
+      },
+      connection = () => setOnline(navigator.onLine);
+    window.addEventListener('hashchange', change);
+    window.addEventListener('online', connection);
+    window.addEventListener('offline', connection);
+    return () => {
+      window.removeEventListener('hashchange', change);
+      window.removeEventListener('online', connection);
+      window.removeEventListener('offline', connection);
+    };
+  }, []);
+  const customerQuery = useQuery({
+    ...api.customerOptions(current.id || ''),
+    enabled: signedIn && !!current.id && current.page === 'Customers',
+  });
+  useEffect(() => {
+    setSelected(customerQuery.data);
+    if (customerQuery.error) setError(customerQuery.error.message);
+  }, [current.id, customerQuery.data, customerQuery.error]);
+  function go(page: Page, id?: string) {
+    location.hash = encodeURIComponent(page) + (id ? '/' + id : '');
+    setCurrent({ page, id });
+  }
+  function startOrder(c?: Customer) {
+    if (c && !confirm(`Start an order for ${c.name}? Any unfinished order draft will be replaced.`))
+      return;
+    setOrderSeed(c);
+    setOrderKey((k) => k + 1);
+    go('New Order');
+  }
+  function startBill(c?: Customer) {
+    if (c && !confirm(`Create a bill for ${c.name}? Any unfinished bill draft will be replaced.`))
+      return;
+    setBillSeed(c);
+    setBillKey((k) => k + 1);
+    go('Create Bill');
+  }
+  return (
+    <div className="notebook">
+      <header className="nb-header">
+        <a href="#Dashboard" aria-label="KotaLabs dashboard">
+          <span className="nb-brand-mark">
+            <Scissors size={25} strokeWidth={1.7} />
           </span>
           <span>
-            KotaLabs<span className="brand-subtitle">THE TAILOR’S WORKSPACE</span>
+            KotaLabs<span className="nb-brand-dot">.</span>
+            <small>Your tailoring companion</small>
           </span>
-        </button>
-        <div className="workspace-switch">
-          <span className="workspace-avatar">K</span>
-          <div>
-            <strong>{data.settings[0]?.businessName || 'KotaLabs Tailors'}</strong>
-            <span>
-              {demo ? 'Demo workspace' : 'Team workspace'}
-              <i />
-            </span>
-          </div>
-          <button
-            className="icon-btn"
-            aria-label="Workspace settings"
-            onClick={() => navigate('Settings')}
+        </a>
+        {signedIn && (
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              if (!confirm('Sign out? Unsaved notes, drawings and forms will be discarded.'))
+                return;
+              const result = await api.client().auth.signOut();
+              if (result.error) setError('Could not sign out. Please retry.');
+            }}
           >
-            <ChevronDown size={15} />
-          </button>
-        </div>
-        <div className="nav-label">WORKSPACE</div>
-        <nav>
-          {pages.map((p, i) => (
-            <div key={p.name}>
-              {i === 7 && <div className="nav-divider" />}
-              <button
-                className={`nav-item ${page === p.name ? 'active' : ''}`}
-                onClick={() => navigate(p.name)}
-              >
-                <p.icon size={19} strokeWidth={page === p.name ? 2.1 : 1.7} />
-                <span>{p.name}</span>
-                {p.name === 'Orders' && (
-                  <span className="nav-count">
-                    {data.orders.filter((o) => !['Delivered', 'Ready'].includes(o.status)).length}
-                  </span>
-                )}
-                {p.name === 'Design Studio' && <span className="new-tag">NEW</span>}
-              </button>
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="craft-card">
-            <div className="craft-card-icon">
-              <Sparkles size={18} />
-            </div>
-            <h3>Your craft. Simplified.</h3>
-            <p>
-              A little less admin.
-              <br />A lot more room to create.
-            </p>
-            <button onClick={() => setHelp(true)}>
-              Make yourself at home
-              <ArrowUpRight size={15} />
-            </button>
-          </div>
-          <button className="sidebar-help" onClick={() => setHelp(true)}>
-            <HelpCircle size={18} />
-            <span>Help & getting started</span>
-            <ArrowUpRight size={14} />
-          </button>
+            <LogOut size={18} />
+            Sign out
+          </Button>
+        )}
+      </header>
+      <nav className="nb-nav" aria-label="Main navigation">
+        {navigation.map((p) => (
           <button
-            className="sidebar-sync"
-            onClick={() => (demo ? navigate('Settings') : void sync())}
+            key={p.name}
+            aria-current={current.page === p.name ? 'page' : undefined}
+            onClick={() => go(p.name)}
           >
-            <span className={`sync-dot ${!online || error ? 'offline' : ''}`} />
-            <span>
-              {!online
-                ? 'Working offline'
-                : demo
-                  ? 'Saved on this device'
-                  : pending
-                    ? `${pending} changes to sync`
-                    : 'Workspace up to date'}
-            </span>
-            {online ? <CheckCheck size={14} /> : <WifiOff size={14} />}
+            <p.icon size={21} />
+            <span>{p.name}</span>
           </button>
-          <span className="version">
-            KOTALABS WORKSPACE <span>V 1.0</span>
-          </span>
-        </div>
-      </aside>
-      <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumb">
-            <button
-              className="mobile-menu icon-btn"
-              aria-label="Open navigation"
-              onClick={() => setMobileMenu(true)}
-            >
-              <Menu size={22} />
-            </button>
-            <span className="breadcrumb-home">Workspace</span>
-            <ChevronRight size={14} />
-            <strong>{page}</strong>
-          </div>
-          <div className="topbar-actions">
-            <div className="global-search" ref={searchRef}>
-              <Search size={17} />
-              <input
-                aria-label="Search all customers"
-                placeholder="Find a customer…"
-                value={search}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setSearchOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') setSearchOpen(false);
-                  if (e.key === 'Enter' && matches[0]) {
-                    setCustomer(matches[0]);
-                    setSearchOpen(false);
-                  }
-                }}
-              />
-              <span className="search-key">⌕</span>
-              {searchOpen && (
-                <div className="search-results">
-                  <div className="dropdown-label">
-                    {search ? 'SEARCH RESULTS' : 'RECENT CUSTOMERS'}
-                  </div>
-                  {matches.map((c, i) => (
-                    <button
-                      key={c.id}
-                      onClick={() => {
-                        setCustomer(c);
-                        setSearchOpen(false);
-                        setSearch('');
-                      }}
-                    >
-                      <Avatar name={c.name} index={i} small />
-                      <span>
-                        <b>{c.name}</b>
-                        <small>{c.phone}</small>
-                      </span>
-                      <ArrowUpRight size={15} />
-                    </button>
-                  ))}
-                  {!matches.length && (
-                    <p className="help-text">No customer found. Try a name or mobile number.</p>
-                  )}
-                </div>
-              )}
+        ))}
+      </nav>
+      <main className="nb-content">
+        {(!api.configured || !api.photoServiceReady) && (
+          <div className="nb-setup-notice" role="status">
+            <Info size={21} aria-hidden="true" />
+            <div>
+              <strong>Let’s get your shop connected</strong>
+              <p>
+                {!api.configured ? 'Sign-in and records need setup. ' : ''}
+                {!api.photoServiceReady ? 'Private photo storage needs setup. ' : ''}
+                Your administrator needs to finish connecting these before you can save real shop
+                records. No sample data is shown.
+              </p>
             </div>
-            <div className="notification-wrap">
-              <button
-                className={`notification-button icon-btn ${notifications ? 'active' : ''}`}
-                aria-label="Delivery notifications"
-                onClick={() => setNotifications(!notifications)}
-              >
-                <Bell size={20} />
-                {due.length > 0 && <i />}
-              </button>
-              {notifications && (
-                <div className="notifications-dropdown">
-                  <div className="dropdown-label">DELIVERIES TO KEEP AN EYE ON</div>
-                  {due.length ? (
-                    due.slice(0, 5).map((o) => (
-                      <button
-                        key={o.id}
-                        onClick={() => {
-                          setOrder(o);
-                          setNotifications(false);
-                        }}
-                      >
-                        <span className="quick-icon orange">
-                          <ShoppingBag size={17} />
-                        </span>
-                        <div>
-                          <b>{customerById.get(o.customerId || '')?.name}</b>
-                          <small>
-                            {o.garmentType} · {o.deliveryDate < today() ? 'Overdue' : 'Due today'}
-                          </small>
-                        </div>
-                        <ArrowUpRight size={15} />
-                      </button>
-                    ))
-                  ) : (
-                    <p className="help-text">All caught up. No deliveries due today.</p>
-                  )}
-                  <button className="text-link" onClick={() => navigate('Orders')}>
-                    View all orders <ArrowUpRight size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="topbar-separator" />
-            <button className="profile-button" onClick={() => navigate('Settings')}>
-              <span className="profile-avatar">
-                {user?.email ? initials(user.email.slice(0, user.email.indexOf('@'))) : 'KS'}
-              </span>
-              <span className="profile-text">
-                <b>{demo ? 'KotaLabs Studio' : user?.email?.split('@')[0]}</b>
-                <small>{demo ? 'Shop workspace' : 'Staff account'}</small>
-              </span>
-              <ChevronDown size={14} />
-            </button>
-          </div>
-        </header>
-        {demo && (
-          <div className="demo-strip">
-            <span>
-              <span className="mini-dot" /> DEMO WORKSPACE
-            </span>
-            <p>Explore with sample records. Everything stays in this browser.</p>
-            <button onClick={() => navigate('Settings')}>
-              Connect your business
-              <ArrowUpRight size={13} />
-            </button>
           </div>
         )}
         {!online && (
-          <div className="offline-strip">
-            <WifiOff size={15} />
-            You’re offline. Changes are saved on this tablet
-            {demo ? '.' : ' and will sync when you reconnect.'}
+          <div className="nb-notice" role="status">
+            You are offline. Keep this screen open. Saving records and opening private photos
+            require a connection.
           </div>
         )}
-        {!demo && error && (
-          <div className="offline-strip error">
-            <AlertCircle size={16} />
-            Sync needs attention. Your pending changes are still on this device.
-            <button onClick={() => navigate('Settings')}>Review</button>
-          </div>
-        )}
-        {(needRefresh || offlineReady) && (
-          <div className="update-strip">
-            <CircleCheck size={16} />
-            {needRefresh
-              ? 'A new version is available. Save your work before updating.'
-              : 'App ready for offline use. OCR models are cached separately on first scan.'}
-            {needRefresh && (
-              <button onClick={() => void updateServiceWorker(true)}>Update now</button>
-            )}
-          </div>
-        )}
-        <main className={`content ${page === 'Design Studio' ? 'content-studio' : ''}`}>
-          {page === 'Dashboard' && (
-            <Dashboard
-              navigate={navigate}
-              addCustomer={() => setAddCustomer(true)}
-              openCustomer={setCustomer}
-              addOrder={() => setAddOrder(true)}
-              openOrder={setOrder}
-            />
-          )}
-          {page === 'Customers' && (
-            <Customers onOpen={setCustomer} onAdd={() => setAddCustomer(true)} />
-          )}
-          {page === 'Measurements' && <Measurements />}
-          {page === 'Scan Bills' && <Scanner />}
-          <div hidden={page !== 'Design Studio'}>
-            <DesignStudio active={page === 'Design Studio'} />
-          </div>
-          {page === 'Orders' && <Orders onOpen={setOrder} onAdd={() => setAddOrder(true)} />}
-          {page === 'Tailors' && <Tailors />}
-          {page === 'Settings' && <Settings />}
-        </main>
-      </div>
-      {addCustomer && <CustomerForm onClose={() => setAddCustomer(false)} onSaved={setCustomer} />}
-      {customer && <CustomerDetail customer={customer} onClose={() => setCustomer(undefined)} />}
-      {addOrder && <OrderForm onClose={() => setAddOrder(false)} />}
-      {order && <OrderForm order={order} onClose={() => setOrder(undefined)} />}
-      {help && (
-        <Modal
-          title="Welcome to your new workspace"
-          subtitle="Less paperwork. More time for your craft."
-          onClose={() => setHelp(false)}
-        >
-          <div className="form-body help-guide">
-            {[
-              {
-                icon: Users,
-                title: '1. Begin with your customer',
-                text: 'Add a name and mobile number, or find a familiar face using search. Duplicate numbers are detected.',
-              },
-              {
-                icon: Ruler,
-                title: '2. Capture the perfect fit',
-                text: 'Save measurements for each garment. Copy and revise previous values without losing the originals.',
-              },
-              {
-                icon: ScanLine,
-                title: '3. Bring old records along',
-                text: 'Photograph a bill, check every extracted value, then save. Photos remain on this tablet.',
-              },
-              {
-                icon: PenTool,
-                title: '4. Draw. Annotate. Share.',
-                text: 'Use the studio with a stylus or your finger. Export a PNG and send measurements through WhatsApp.',
-              },
-              {
-                icon: ShoppingBag,
-                title: '5. Follow every stitch',
-                text: 'Create orders, assign tailors, and update progress. Back up your records and local photos from Settings.',
-              },
-            ].map((s) => (
-              <div key={s.title}>
-                <span className="quick-icon blue">
-                  <s.icon size={20} />
-                </span>
-                <div>
-                  <h3>{s.title}</h3>
-                  <p>{s.text}</p>
-                </div>
-              </div>
-            ))}
-            <Button className="full" onClick={() => setHelp(false)}>
-              Let’s make something exceptional
-              <ArrowUpRight size={17} />
+        {needRefresh && (
+          <div className="nb-notice">
+            An update is available. Save your records and download temporary drawings first.{' '}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (
+                  confirm('Reload the app? Unsaved work and temporary designs will be discarded.')
+                )
+                  void updateServiceWorker(true);
+              }}
+            >
+              Update app
             </Button>
           </div>
-        </Modal>
-      )}
-      {notification && (
-        <div
-          className={`toast ${notification.type === 'error' ? 'toast-error' : ''}`}
-          role="status"
-        >
-          {notification.type === 'error' ? <AlertCircle size={20} /> : <CircleCheck size={20} />}
-          <span>{notification.text}</span>
+        )}
+        <ErrorBox error={error} />
+        {current.page === 'Dashboard' && (
+          <Dashboard
+            open={(c) => go('Customers', c.id)}
+            newOrder={() => go('New Order')}
+            newBill={() => go('Create Bill')}
+            reports={() => go('Reports')}
+            customers={() => go('Customers')}
+          />
+        )}{' '}
+        {current.page === 'Customers' &&
+          (current.id ? (
+            selected ? (
+              <CustomerDetail
+                key={selected.id}
+                customer={selected}
+                onBack={() => go('Customers')}
+                onChange={(c) => {
+                  setSelected(c);
+                  if (c.id !== current.id) go('Customers', c.id);
+                }}
+                onOrder={startOrder}
+                onBill={startBill}
+              />
+            ) : (
+              !error && <p>Opening customer…</p>
+            )
+          ) : (
+            <>
+              <div className="nb-page-intro nb-heading">
+                <span className="nb-page-icon">
+                  <Users size={27} />
+                </span>
+                <div>
+                  <span className="nb-eyebrow">FAMILIAR FACES, ALL IN ONE PLACE</span>
+                  <h1>Customers</h1>
+                  <p>A little book of your customers, their measurements and their stories.</p>
+                </div>
+              </div>
+              <section className="nb-panel">
+                <CustomerPicker onPick={(c) => go('Customers', c.id)} />
+              </section>
+            </>
+          ))}
+        <div hidden={current.page !== 'New Order'}>
+          <NewOrder
+            key={orderKey}
+            initial={orderSeed}
+            active={current.page === 'New Order'}
+            onFresh={() => startOrder()}
+          />
         </div>
-      )}
+        <div hidden={current.page !== 'Create Bill'}>
+          <Billing
+            key={billKey}
+            initial={billSeed}
+            active={current.page === 'Create Bill'}
+            onFresh={() => startBill()}
+          />
+        </div>
+        {current.page === 'Reports' && <Reports />}
+      </main>
+      <footer className="nb-footer">
+        <Scissors size={16} aria-hidden="true" /> Made for your everyday stitching.
+        <span>Private records · Photo history kept · Selected designs saved with orders</span>
+      </footer>
     </div>
   );
 }
-function Login() {
-  const [email, setEmail] = useState(''),
-    [password, setPassword] = useState(''),
-    [loading, setLoading] = useState(false),
-    [error, setError] = useState('');
+function Dashboard({
+  open,
+  newOrder,
+  newBill,
+  reports,
+  customers,
+}: {
+  open: (c: Customer) => void;
+  newOrder: () => void;
+  newBill: () => void;
+  reports: () => void;
+  customers: () => void;
+}) {
+  const {
+    data,
+    error: queryError,
+    refetch,
+  } = useQuery({ ...api.dashboardOptions(), enabled: api.configured });
+  const [actionError, setError] = useState('');
+  const error = actionError || queryError?.message || '';
   return (
-    <div className="login-screen">
-      <div className="login-brand">
-        <span className="brand-logo">
-          <Scissors size={28} />
+    <>
+      <section className="nb-welcome" aria-labelledby="welcome-heading">
+        <div className="nb-welcome-copy">
+          <span className="nb-eyebrow">
+            <span /> A LITTLE MORE ORGANISED, EVERY DAY
+          </span>
+          <h1 id="welcome-heading">Your shop notebook</h1>
+          <p>
+            More time for the craft.
+            <br />
+            Less time looking for the details.
+          </p>
+          <div className="nb-welcome-tags">
+            <span>
+              <BookOpen size={16} /> Customers to remember
+            </span>
+            <span>
+              <Scissors size={16} /> Orders made simple
+            </span>
+          </div>
+        </div>
+        <div className="nb-welcome-art" aria-hidden="true">
+          <svg viewBox="0 0 340 220" fill="none">
+            <circle cx="183" cy="113" r="97" fill="#c8e4d9" />
+            <path
+              d="M18 163C72 196 86 129 52 125C20 123 65 218 145 184M242 34C296 8 329 57 296 73C270 84 259 42 321 112"
+              stroke="#6b9b88"
+              strokeWidth="2"
+              strokeDasharray="5 6"
+              strokeLinecap="round"
+            />
+            <g transform="rotate(-8 176 110)">
+              <rect x="105" y="31" width="133" height="168" rx="12" fill="#85b7a1" />
+              <rect x="98" y="24" width="133" height="168" rx="12" fill="#fffdf6" />
+              <path d="M120 24V192" stroke="#e5c4a7" strokeWidth="2" />
+              <path
+                d="M139 65H207M139 85H193M139 121H207M139 141H198M139 161H177"
+                stroke="#d4ddd3"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+              <rect x="138" y="43" width="40" height="6" rx="3" fill="#377a66" />
+              <path
+                d="M140 100L145 105L154 95"
+                stroke="#377a66"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M91 48H107M91 77H107M91 106H107M91 135H107M91 164H107"
+                stroke="#d49d70"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </g>
+            <g transform="rotate(23 251 121)">
+              <rect x="245" y="65" width="13" height="107" rx="4" fill="#db9870" />
+              <path d="M245 158L251.5 177L258 158" fill="#f0d7b5" />
+              <path d="M249 169L251.5 177L254 169" fill="#315b50" />
+              <path d="M245 77H258" stroke="#f9d9bd" strokeWidth="5" />
+            </g>
+            <circle cx="77" cy="66" r="24" fill="#f6d6b5" />
+            <path
+              d="M67 66L74 73L88 59"
+              stroke="#89512b"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="287" cy="169" r="27" fill="#fff5df" />
+            <path
+              d="M274 169H300M287 156V182"
+              stroke="#9b7041"
+              strokeWidth="2"
+              strokeDasharray="3 3"
+            />
+            <circle cx="287" cy="169" r="17" stroke="#d9bc91" strokeWidth="2" />
+          </svg>
+          <span className="nb-art-caption">Every detail, in good hands.</span>
+        </div>
+      </section>
+      <div className="nb-section-title">
+        <div>
+          <span className="nb-eyebrow">LET’S GET STARTED</span>
+          <h2>What would you like to do?</h2>
+        </div>
+        <span className="nb-date">
+          <CalendarDays size={16} />{' '}
+          {new Intl.DateTimeFormat('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            weekday: 'short',
+          }).format(new Date())}
         </span>
-        KotaLabs
       </div>
-      <div className="login-card panel">
-        <span className="eyebrow">THE TAILOR’S WORKSPACE</span>
-        <h1>
-          Welcome back<span className="blue-dot">.</span>
-        </h1>
-        <p>A perfect fit starts with the right workspace.</p>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setLoading(true);
+      <div className="nb-dashboard-actions">
+        {[
+          {
+            name: 'Customers',
+            icon: Users,
+            action: customers,
+            tone: 'sage',
+            hint: 'Find a familiar face',
+            detail: 'Photos, orders & history',
+          },
+          {
+            name: 'New Order',
+            icon: Scissors,
+            action: newOrder,
+            tone: 'peach',
+            hint: 'Bring an idea to life',
+            detail: 'Measurements & instructions',
+          },
+          {
+            name: 'Create Bill',
+            icon: ReceiptText,
+            action: newBill,
+            tone: 'lavender',
+            hint: 'Wrap up the details',
+            detail: 'Itemised bills & payments',
+          },
+          {
+            name: 'Reports',
+            icon: FileDown,
+            action: reports,
+            tone: 'sand',
+            hint: 'See it all together',
+            detail: 'Date-wise PDF & CSV',
+          },
+        ].map((a) => (
+          <button
+            key={a.name}
+            onClick={a.action}
+            className={`nb-action-${a.tone}`}
+            aria-label={a.name}
+          >
+            <div className="nb-action-top">
+              <span className="nb-action-icon">
+                <a.icon size={25} strokeWidth={1.7} />
+              </span>
+              <ArrowUpRight size={20} className="nb-action-arrow" />
+            </div>
+            <small>{a.hint}</small>
+            <span className="nb-action-name">{a.name}</span>
+            <span className="nb-action-detail">{a.detail}</span>
+          </button>
+        ))}
+      </div>
+      <ErrorBox error={error} />
+      {error && (
+        <Button
+          variant="secondary"
+          onClick={() => {
             setError('');
-            try {
-              await login(email, password);
-            } catch {
-              setError(
-                'Unable to sign in. Check your staff email and password, and your connection.',
-              );
-            } finally {
-              setLoading(false);
-            }
+            void refetch();
           }}
         >
-          <ErrorBox error={error} />
-          <Field label="Staff email">
-            <input
-              required
-              autoComplete="username"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@yourbusiness.com"
-            />
-          </Field>
-          <Field label="Password">
-            <input
-              required
-              autoComplete="current-password"
-              type="password"
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-          <Button className="full" loading={loading}>
-            <LogIn size={18} />
-            Sign in to your workspace
-          </Button>
-        </form>
-        <p className="help-text">
-          Accounts are created by your shop administrator. Contact them for access or a password
-          reset.
-        </p>
+          Retry loading
+        </Button>
+      )}
+      <div className="nb-stats">
+        <div>
+          <span className="nb-stat-icon">
+            <Users size={22} />
+          </span>
+          <span className="nb-stat-label">
+            Total customers<small>Your growing customer book</small>
+          </span>
+          <b>{data?.count ?? '—'}</b>
+        </div>
+        <div>
+          <span className="nb-stat-icon nb-stat-peach">
+            <Scissors size={22} />
+          </span>
+          <span className="nb-stat-label">
+            Today’s orders<small>A little look at today</small>
+          </span>
+          <b>{data?.today ?? '—'}</b>
+        </div>
       </div>
-      <span className="login-footer">Your customers. Your craft. Beautifully organised.</span>
-    </div>
+      <section className="nb-panel nb-find-panel">
+        <div className="nb-section-title">
+          <div>
+            <h2>
+              <Search size={21} /> Find a customer
+            </h2>
+            <p>A name or mobile number is all you need.</p>
+          </div>
+          <span className="nb-section-chip">
+            <BookOpen size={15} /> Customer book
+          </span>
+        </div>
+        <CustomerPicker onPick={open} />
+      </section>
+      <div className="nb-two">
+        <section className="nb-panel">
+          <h2>
+            <Users size={20} /> Recent customers
+          </h2>
+          {data?.recent.map((c) => (
+            <button className="nb-list-link" key={c.id} onClick={() => open(c)}>
+              <b>{c.name}</b>
+              <span>{c.phone}</span>
+            </button>
+          ))}
+          {(!data || !data.recent.length) && (
+            <div className="nb-empty">
+              <span>
+                <Users size={25} />
+              </span>
+              <strong>
+                {!api.configured
+                  ? 'Your customer book starts here'
+                  : data
+                    ? 'A new face? Add them to your book.'
+                    : 'Opening your customer book…'}
+              </strong>
+              <p>
+                {!api.configured
+                  ? 'Connect your shop to start keeping everyone’s details together.'
+                  : data
+                    ? 'Add your first customer using the search box above.'
+                    : 'Your recent customers will appear here.'}
+              </p>
+            </div>
+          )}
+        </section>
+        <section className="nb-panel">
+          <h2>
+            <Clock3 size={20} /> Today’s recent orders
+          </h2>
+          {data?.orders.map((o) => (
+            <button
+              className="nb-list-link"
+              key={o.id}
+              onClick={() =>
+                void api
+                  .getCustomer(o.customer_id)
+                  .then(open)
+                  .catch((e) => setError(e.message))
+              }
+            >
+              <b>{o.customers.name}</b>
+              <span>
+                {o.order_number} · {o.order_date}
+              </span>
+            </button>
+          ))}
+          {(!data || !data.orders.length) && (
+            <div className="nb-empty nb-empty-peach">
+              <span>
+                <Scissors size={25} />
+              </span>
+              <strong>
+                {!api.configured
+                  ? 'Ready for the next great fit'
+                  : data
+                    ? 'A fresh start for today'
+                    : 'Checking today’s orders…'}
+              </strong>
+              <p>
+                {!api.configured
+                  ? 'Once connected, the orders you save today will appear here.'
+                  : data
+                    ? 'New orders will be right here when you save them.'
+                    : 'Just gathering the details.'}
+              </p>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
   );
 }

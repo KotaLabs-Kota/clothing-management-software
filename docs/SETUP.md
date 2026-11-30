@@ -1,135 +1,76 @@
-# Setup, deployment and tablet handover
+# Administrator setup and safe rollout
 
-## 1. Local development / honest demo mode
+This replaces the old Firebase/local-only setup **for the active notebook UI**. An administrator handles cloud configuration; the shop owner should not edit source code, SQL, or exported data files. This is a release checklist, not a claim that deployment is complete.
 
-Requires Node 22+ and npm.
+## 1. Preserve and inspect before changing production
 
-```sh
-npm ci
-npm run dev
-```
+1. Keep the current app installed, its original domain/browser profile and its IndexedDB data. Do not clear storage, uninstall, reset databases or delete Firebase data. Take the old app's existing backups before upgrading.
+2. Export the live Firebase collections/auth/workspace mapping through the existing authorised administrator tooling. Preserve original bill-image files on every device: Firestore never contained those local binaries.
+3. The new **Reports → Recover older on-device records** action can export existing `kotalabs-*` IndexedDB databases at the same origin in read-only mode, including archived records, queues and original bill-image blobs. It never calls the old demo initializer. It cannot see another origin, browser profile, Android app storage or cloud Firestore. The owner chooses and confirms the authorised database. A 100 MiB original-file safety limit requires administrator batch recovery for larger databases. The original app's old backup remains essential.
+4. Inspect the real Supabase project, `public` tables/functions/sequences/policies and Auth users. The authorised project was subsequently inspected before migration: it had no public tables or sequences and no existing migrations. For any different project, repeat this review before applying SQL. Save a database backup first. Resolve any name conflict by reviewing a new migration; do not drop existing tables to make this migration work.
+5. Reconcile customer counts, unique mobile numbers, typed historical measurements, orders, bill originals and timestamps. Old typed measurements do **not** become notebook photos automatically. Do not fabricate images or throw away these records. Keep the legacy archive readable with the previous app/administrator tools until a reviewed mapping/import and reconciliation are approved. No automatic import or restore is provided.
 
-Open the displayed preview. Without Firebase environment variables, the app explicitly says **Demo workspace** and seeds fictional sample records. Local demo records persist in IndexedDB. Reset them from Settings. Never use this unauthenticated preview mode for real customer data.
+## 2. Supabase
 
-`postinstall` copies the Tesseract worker, WASM kernels and English trained-data from npm into ignored `public/ocr/`. They are self-hosted; no OCR request goes to a third party. Do not skip install scripts unless you manually run `node scripts/copy-ocr.mjs` afterward. Fonts and icons are also self-hosted.
+1. Use the intended production project, enable email/password Auth, disable public signup in the project (not merely the UI), and provision the owner's account securely. Password reset/account recovery currently uses the administrator's Supabase tools. Never share credentials in chat.
+2. **Already applied to project `hlesckaokwqsotbflrfr` as migration `20261130122255` (`notebook_initial_schema`); do not run it again there.** For a different reviewed project, apply **once** `supabase/migrations/20261130122255_notebook_initial_schema.sql` using the Supabase SQL editor/CLI. It is a transaction with additive tables, indexes, RLS, grants and atomic bill/order functions. Name conflicts fail instead of silently changing another schema. It does not touch Firebase/IndexedDB. Snapshot rollback plan: roll back the deployment and retain newly captured cloud records; do not drop tables containing new data.
+3. Verify owner A cannot read or mutate owner B's records using real authenticated requests. Anon must not read tables or call saving RPCs. Check the bill RPC rejects mismatched order/customer, invalid totals/items and duplicate-request payload changes.
+4. Use the public project URL and **anon** key for frontend configuration. The Worker alone gets the service-role secret; never a `VITE_` variable or git-tracked value. This implementation expects a legacy JWT-style public anon key for the REST `apikey` header.
 
-```sh
-npm test                  # domain, OCR parsing, backup validation, IndexedDB atomicity
-npm run build             # strict TypeScript + production assets + PWA service worker
-npm run preview           # production build, 0.0.0.0:4173
-npx playwright install --with-deps chromium
-npm run test:e2e
-```
+## 3. Private Cloudflare R2 + Worker
 
-For the restricted Linux sandbox, `PACKAGED_CHROMIUM=1 npm run test:e2e` uses the npm-packaged headless browser and its bundled libraries rather than Playwright's external download host. `TEST_URL=http://localhost:4173` runs workflows against an already-running production preview.
+No separate Node server is needed. The Worker is the authenticated media boundary. For the already-created dashboard Worker/bucket, follow [the step-by-step dashboard handover](CLOUDFLARE_DASHBOARD.md); `npm run worker:bundle` prepares the no-credentials JavaScript file without deploying anything.
 
-## 2. Connect a real Firebase Spark project
-
-1. Create/select a Firebase project, add a **web app**, and enable **Cloud Firestore** in production mode. Choose the data region deliberately; changing it later is a migration. Choose India or an appropriate nearby region based on your privacy and latency requirements.
-2. Enable **Authentication → Email/Password**. Create each staff account in the Firebase console. There is no public sign-up in this application.
-3. Copy `.env.example` to `.env.local` and populate the public web-app configuration from Firebase. Use a stable workspace ID, e.g. `kotalabs`.
-4. In Firestore, manually create `workspaces/kotalabs/members/ACTUAL_STAFF_AUTH_UID` with:
-
-   ```json
-   { "active": true, "role": "staff" }
-   ```
-
-   Use the account's actual UID from Authentication. An owner may be `admin`; currently both roles operate shop records. Membership creation/editing is denied to all browser clients, including admins. Maintain it through the console or separately secured administrative tooling.
-
-5. Deploy the provided rules and index exclusions using an authorized Firebase CLI installation:
+1. Create a private R2 bucket. Disable `r2.dev` public access and any public custom domain. Do not add browser R2 credentials or public object links.
+2. Configure the bucket binding and non-secret variables in `workers/measurements/wrangler.toml`: `MEASUREMENTS`, `SUPABASE_URL`, and `ALLOWED_ORIGINS` (comma-separated exact origins). Include the actual production origin, approved preview origins individually, and `https://localhost` only if shipping the Capacitor app. Do not use a wildcard allowlist.
+3. Supply the Worker secret through Cloudflare's secret store:
 
    ```sh
-   npx firebase-tools login
-   npx firebase-tools deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID
+   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config workers/measurements/wrangler.toml
+   npx wrangler deploy --config workers/measurements/wrangler.toml
    ```
 
-   These commands are operator setup instructions; do not put service-account JSON, admin keys or passwords in the frontend or repository. The `VITE_FIREBASE_*` identifiers are public web-app configuration; **security rules and membership**, not hiding a web API key, protect the data.
+4. Worker routes: `PUT /measurements/{uuid}` with the user's Supabase Bearer token, prepared JPEG and encoded metadata; `GET /measurements/{uuid}` with the same authentication. It validates the live token through Supabase Auth, customer ownership, image size/signature, metadata and SHA-256. Selected order designs now use authenticated `PUT/GET /designs/{uuid}` (JPEG or canvas PNG) and the separate `notebook_design_access` RPC. Apply the additive `notebook_order_designs` migration and update the Worker; `/control-version` must include the `order-designs-v1` feature. See DESIGN_STUDIO.md. Responses use `private, no-store`.
+5. Test invalid/expired tokens, wrong owner IDs, disallowed origins, absent objects, upload interruption/retry, duplicate photo and metadata confirmation failure. Confirm a bucket object URL cannot be opened publicly. Restrict Worker administration and rotate secrets through the provider if exposed.
+6. Monitor R2 storage/read/write, Worker request and Supabase DB/egress quotas; configure provider budget/usage alerts. Ten to fifteen 300–500 KiB photographs daily is roughly 90–225 MiB/month before backups and larger readability-preserving images. Free tiers are finite. Never add automatic deletion/lifecycle rules without the owner's exact retention approval.
 
-6. Rebuild/restart. The live app requires staff sign-in and starts with an empty, separate UID-scoped local database. Fictional demo records are never seeded into Firestore. Demo JSON backups are explicitly rejected in live mode.
-7. Add the deployment hostname to Firebase Authentication's authorized domains as needed. Use HTTPS in production. Email/password login uses Firebase directly; no application backend is needed.
-8. After login, create one real/test-approved customer and measurement; verify both in the Firebase console. Use a second authorized account/device to check sync. Remove this test data through administrator tooling only when appropriate—there is no delete workflow in the client.
+## 4. Existing Vercel project
 
-### Rules release gate (required)
+Use the **existing** `clothing-management-software` project/domain, not a new app. Preview first; do not promote an unconfigured build over the shop.
 
-The sandbox has no configured Firebase project, Java or Firestore emulator. Live sign-in, cloud transactions, actual deployed rules and emulator enforcement **have not been exercised here**. Before customer rollout, run Firebase Emulator Suite/rules tests in an environment with Java 21+ and verify:
+Public build-time variables in Vercel:
 
-- Unauthenticated users, nonmembers, inactive members and other-workspace members cannot read/write shop collections.
-- A staff account cannot create/update its own membership or inject unknown top-level image fields.
-- Valid customer + exclusive phone claims commit; a competing customer ID cannot claim the same number.
-- Phone edits release the old claim; a missing claim prevents an unclaimed customer write.
-- Measurement creates need an existing customer; measurement edits/deletes are denied; idempotent retry is permitted.
-- Orders cannot reference another customer's measurement or a missing tailor.
-- Cloud timestamps are assigned by the server, not invented client cursor values.
+| Name                        | Value                                                          |
+| --------------------------- | -------------------------------------------------------------- |
+| `VITE_SUPABASE_URL`         | Intended Supabase project HTTPS URL                            |
+| `VITE_SUPABASE_ANON_KEY`    | Public anon key, never service-role                            |
+| `VITE_MEASUREMENTS_API_URL` | Deployed private photo Worker's HTTPS origin, no trailing path |
 
-Keep an export before changing rules in a live shop. A permission failure retains the outgoing local queue and shows an actionable sync error in Settings.
+Framework Vite; install `npm ci`, build `npm run build`, output `dist`. Set variables separately for approved preview/production environments and redeploy after changing them. Remove obsolete Firebase/local-only variables from the new active build only after backups; do not delete the old cloud project. `vercel.json` retains routing/security headers and permits same-origin camera/microphone. Worker CORS must explicitly allow the actual Vercel origin. Secrets must never appear in source maps, frontend assets or browser requests.
 
-## 3. Web deployment / PWA installation
+Connection checkpoint: the initial migration is applied to `clothing-management-software` (`hlesckaokwqsotbflrfr`, Singapore). The owner confirmed sign-in and real photo storage/viewing on the Vercel branch preview after manually deploying the Cloudflare Worker. All three public VITE variables are branch-preview scoped; production was not promoted. Data now exists (at the administrator-migration checkpoint: 1 customer, 2 measurement references, 2 orders, 1 bill); no sample records were added by these migrations. Cloudflare connector remains unsupported, so Worker changes require dashboard handover. The additive `20261130161615 / notebook_admin` migration is also applied; the shop stays active, administrator membership is initially empty and pausing is locked pending the updated Worker's verification. See [private administrator provisioning and rollout](ADMIN.md). User-reported photo success is not a two-owner, pause-enforcement or physical Android acceptance test. Use authorised provider access, not credentials in chat.
 
-Build output is `dist/`. Deploy it as a static HTTPS site (Firebase Hosting, Vercel or equivalent). Repository configs for Firebase Hosting and Vercel are supplied. Set the public Firebase environment variables in the build environment and rebuild. No serverless functions, paid plan or custom Node backend are required.
+## 5. Owner operation and backups
 
-For Firebase Hosting:
+- Create a customer or find the existing mobile. Add a photo, inspect the readable preview, tick the confirmation and explicitly upload. A replaced preview does not replace historical entries.
+- Orders can reuse an older measurement photo. Save an order before sharing; choose WhatsApp/contact in the OS sheet. Review voice transcription and attachments. A successful chooser is not a sent/delivered receipt.
+- Reports: choose start/end, **Show records**, then PDF/CSV. Bill date selects bills; order date selects unbilled orders. Customers added in range appear if they have no included activity. Linked orders are not double-counted.
+- **Save all shop records** creates a ZIP snapshot of the owner's tables. **Save photo batch** exports up to 25 original JPEGs per ZIP plus the index. Continue until no more photographs. Restart to repeat a cancelled save. Archive both records and all photo batches securely. Download/share sheets do not confirm the destination saved anything.
+- For a consistent multi-file backup, pause record creation during export. Verify counts and open representative PDFs/photographs on another trusted device. Keep at least two protected copies. No automatic scheduled backup or one-click restore exists; administrator-reviewed restore must preserve IDs/ownership/keys and be trialled in staging before production.
 
-```sh
-npm run build
-npx firebase-tools deploy --only hosting --project YOUR_PROJECT_ID
-```
+## 6. Required release acceptance
 
-On Android Chrome, open the HTTPS URL, sign in and use **Install app / Add to Home screen**. The manifest includes 192px and 512px icons. The app shell/fonts are precached by the production service worker. OCR workers/models are cached after a successful first scan; test a second scan in airplane mode before relying on offline operation. Development mode does not install a service worker.
+- [ ] Backups of every older device and cloud data verified; migration mapping signed off.
+- [x] Authorised project schema inspected; initial migration applied and live catalog access rules verified.
+- [ ] Real authenticated two-owner/anon API tests pass.
+- [ ] Owner sign-in/out/recovery and expired session tested in real environment.
+- [ ] Private bucket/Worker/auth/CORS verified; image is unreadable without authentication.
+- [ ] Capture, gallery, replace preview, readable compression, retry without duplicate, old-photo fullscreen/download verified.
+- [ ] Customer duplicate/edit/confirmed archive and preserved history verified.
+- [ ] Order/canvas/notes/preview and real WhatsApp image + text or explicit fallback verified.
+- [ ] Itemised bill/advance/balance, PDF Hindi/English readability and actual WhatsApp PDF verified.
+- [ ] Date reports/CSV, full records + every photo ZIP, backup reconciliation verified.
+- [ ] Real Android tablet and phone portrait/landscape, stylus, microphone denial, camera denial, picker cancellation, keyboard and back button tested (see PHONE_APP.md).
+- [ ] Existing Vercel preview/env/security/offline/update behavior checked; production promotion explicitly approved.
 
-The browser asks for camera/file access on a user action; `<input capture="environment">` launches the supported camera picker. Not every desktop/browser exposes a camera. Uploading an image remains available. The PWA can use Web Share file attachments only in browsers/devices that support it and in a secure context. In embedded previews, permission policy may restrict camera or sharing; open the deployed page directly on the tablet for acceptance testing.
-
-PWA updates are prompted instead of forced. Export temporary drawings and complete active forms before updating/reloading.
-
-## 4. Native Android app: ML Kit and Android sharing
-
-A Capacitor Android project is included. Native platform detection switches the same OCR review workflow to the real `@capacitor-mlkit/text-recognition` plugin (`processImage`, Latin script). Its ML Kit models are bundled by Gradle for on-device recognition; the browser's Tesseract is a fallback for the PWA, not a pretend ML Kit web implementation.
-
-```sh
-npm ci
-npm run android:sync      # production web build + Capacitor plugin/asset sync
-npm run android:open      # open Android Studio
-```
-
-Use Android Studio with JDK 21, Android SDK/API 36 and the generated Gradle wrapper. The native min SDK is 24 (Android 7+). Confirm the existing tablet's Android version. Resolve the native dependencies over an unrestricted development connection, select the tablet, build a debug APK for acceptance testing, then create a properly signed release APK/AAB using your own signing key. Keep signing files out of Git. This sandbox lacks the Android SDK/JDK, so **an APK has not been built or device-tested**.
-
-Native sharing writes PNG/exports into private cache folders and opens Android's share/save sheet. Select WhatsApp and the tailor there. Android cannot guarantee which installed apps accept text + image together; the UI also offers a direct text-only `wa.me` link. The web cannot preselect a WhatsApp contact for an image. Confirm the actual send in WhatsApp; the app does not claim delivery or automatically advance order status.
-
-Native exports use the share/save sheet instead of unsupported WebView blob downloads. Select Files/a trusted offline destination for backups. Native cache copies older than 24 hours are removed on a later launch, so the receiving app has time to read shared URI grants. Original bills remain in IndexedDB, not in that temporary share cache.
-
-Native protections: OS application backups disabled, cleartext network traffic disabled, scoped file-provider paths, screenshots/recording/task-preview protection through `FLAG_SECURE`. Browser/PWA screenshots cannot be universally prevented. There are no broad external-storage permissions or exposed file providers. Review these settings during device acceptance testing, especially the system camera chooser and file sharing.
-
-## 5. Backup & restore policy
-
-**Spark does not supply automatic backups for this app.** The shop must operate its own manual backup routine.
-
-- End of each working day: export full structured JSON from Settings and copy it to a trusted encrypted drive/device.
-- Export CSVs for spreadsheet/report use; they are not the lossless restore format. CSV values are quoted and spreadsheet formula prefixes neutralized.
-- Export local bill images separately as ZIP. Large libraries are split into individually selectable batches (up to 25 photos / 50 MB). **Download every batch.** This avoids a single multi-gigabyte ZIP exhausting an Android tablet's memory when migrating ~2,000 bills.
-- Backups are not application-encrypted. They contain customer personal information; restrict access, use encrypted destinations, and do not casually send them through WhatsApp or public links.
-- On a replacement tablet, sign in to the same workspace and wait for cloud sync, then restore missing structured records using JSON and restore **each** bill ZIP. Bill IDs reconnect original photographs to measurement records.
-- JSON restore is schema/reference validated, reviewed first, additive, and atomic locally. Existing IDs are kept unchanged. Conflicting phone IDs are rejected. This is deliberately not a destructive overwrite/rollback tool.
-- If live Firestore itself was lost, an administrator must first restore memberships/rules, then import JSON into an empty workspace and allow the outgoing queue to finish.
-- ZIP restores validate manifest, image MIME types, IDs and size limits. Limit each archive to 250 MB. Do not import files from untrusted sources.
-- Open several restored customer histories and original bill images before retiring the old tablet.
-- Drawings are intentionally temporary and not included in structured or bill backups. Export designs when they need to be retained.
-
-## 6. Quota and operating guidance
-
-At roughly 50 new customers/day, the core structured writes are modest, but transaction reads, multiple staff devices and history hydration all consume Firestore quota. Security-rule document lookups also count. Review the current Spark limits in your Firebase console; no assumption of unlimited free capacity is made.
-
-Sync uses server timestamps, page size 250 and incremental per-collection cursors, not recurring full collection listeners. Each new tablet or staff UID hydrates a separate offline cache. At 20,000 customers plus extensive measurement/order history, cold hydration can exceed the free daily read quota. Stage migration over appropriate windows, retain the trusted tablet's cache, monitor usage and reassess the free architecture before adding many tablets. Paid Firebase capacity is optional, not silently enabled; another free alternative for a single-device shop is local-only use with disciplined manual backups, but the demo mode should not be repurposed for confidential records.
-
-Recommended trusted-device controls: encrypted Android storage, strong screen lock, auto-lock, dedicated staff profile, up-to-date Chrome/WebView, restricted Downloads, reliable disk space, no private/incognito mode. Local browser storage is not a separate encrypted vault. Signing out does not wipe bill images or the UID's cached records; it avoids destroying the business's only local originals. A managed-device administrator must handle lost/stolen device response and secure erasure.
-
-## 7. Shop acceptance checklist
-
-- [ ] Deploy and test rules/auth; provision only approved staff memberships.
-- [ ] Validate Firebase sign-in, two-device sync, loss of network, reconnect and interrupted saves.
-- [ ] Test real printed/handwritten bills; always verify every handwritten number. Recognition is never guaranteed.
-- [ ] Check actual camera/file-picker permissions on the existing tablet.
-- [ ] Test stylus pressure, pointer capture, finger mode, palm rejection using stylus-only mode, erasing, text/arrows, undo/redo, PNG export.
-- [ ] Test WhatsApp text and PNG with the real saved tailor contact. Confirm attachments and recipient manually.
-- [ ] Test order filters, all six status transitions and customer histories.
-- [ ] Test restore of structured JSON and **all image ZIP batches** on a second tablet.
-- [ ] Confirm local storage capacity, daily backup responsibility, privacy policy and retention/access procedures.
-- [ ] Native option: build/sign/install APK and verify ML Kit and Android sharing offline.
+Do not mark real-device or deployed-service tests passed because automated mocks passed.

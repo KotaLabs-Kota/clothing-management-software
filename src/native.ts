@@ -80,3 +80,28 @@ export async function cleanNativeShareCache() {
       /* No cache yet. */
     }
 }
+
+/** Arbitrary-recipient order/bill sharing. Never treats opening the chooser as delivery. */
+export async function shareNotebookFiles(files: File[], text: string) {
+  const [{ Filesystem, Directory }, { Share }] = await Promise.all([
+    import('@capacitor/filesystem'),
+    import('@capacitor/share'),
+  ]);
+  const uris: string[] = [];
+  for (const file of files) {
+    const path = `kotalabs-share/${Date.now()}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '-')}`;
+    const { uri } = await Filesystem.writeFile({
+      path,
+      directory: Directory.Cache,
+      data: await asBase64(file),
+      recursive: true,
+    });
+    uris.push(uri);
+  }
+  await Share.share({
+    title: 'KotaLabs',
+    text,
+    ...(uris.length ? { files: uris } : {}),
+    dialogTitle: 'Choose WhatsApp and any contact',
+  });
+}

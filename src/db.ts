@@ -1,3 +1,4 @@
+// LEGACY DATA ADAPTER: not imported by the notebook UI. Retained for explicit export/migration only.
 import { openDB, type IDBPDatabase } from 'idb';
 import { initializeApp } from 'firebase/app';
 import {
@@ -23,6 +24,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { seed } from './seed';
+import { nativeAndroid } from './native';
 import type { Collection, Data, Entity, Customer } from './types';
 export const collections: Collection[] = [
   'customers',
@@ -32,9 +34,12 @@ export const collections: Collection[] = [
   'settings',
 ];
 const env = import.meta.env;
-export const firebaseConfigured = Boolean(
-  env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID && env.VITE_FIREBASE_AUTH_DOMAIN,
-);
+export const localOnly = env.VITE_LOCAL_ONLY === 'true' || nativeAndroid();
+export const firebaseConfigured =
+  !localOnly &&
+  Boolean(
+    env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID && env.VITE_FIREBASE_AUTH_DOMAIN,
+  );
 const app = firebaseConfigured
   ? initializeApp({
       apiKey: env.VITE_FIREBASE_API_KEY,
@@ -54,7 +59,7 @@ export const observeAuth = (cb: (u: User | null) => void) =>
 let local: IDBPDatabase;
 let mode = 'demo';
 export async function openLocal(user?: string) {
-  mode = user || 'demo';
+  mode = localOnly ? 'local-device' : user || 'demo';
   local = await openDB(`kotalabs-${workspace}-${mode}`, 2, {
     upgrade(db, oldVersion, _, tx) {
       if (oldVersion < 1) {
@@ -84,7 +89,7 @@ export async function loadData(): Promise<Data> {
 export async function saveEntity(c: Collection, entity: Entity) {
   const tx = local.transaction([c, 'queue'], 'readwrite');
   const writes: Promise<unknown>[] = [tx.objectStore(c).put(entity)];
-  if (mode !== 'demo')
+  if (mode !== 'demo' && !localOnly)
     writes.push(tx.objectStore('queue').put({ key: `${c}/${entity.id}`, c, entity }));
   await Promise.all([...writes, tx.done]);
 }
@@ -93,14 +98,14 @@ export async function saveBatch(items: { c: Collection; entity: Entity }[]) {
   const writes: Promise<unknown>[] = [];
   for (const { c, entity } of items) {
     writes.push(tx.objectStore(c).put(entity));
-    if (mode !== 'demo')
+    if (mode !== 'demo' && !localOnly)
       writes.push(tx.objectStore('queue').put({ key: `${c}/${entity.id}`, c, entity }));
   }
   await Promise.all([...writes, tx.done]);
 }
 export const pendingCount = () => local.count('queue');
 export async function syncCloud() {
-  if (!cloud || mode === 'demo') return;
+  if (!cloud || mode === 'demo' || localOnly) return;
   const priority = ['customers', 'tailors', 'measurements', 'orders', 'settings'];
   const queue = (await local.getAll('queue')).sort(
     (a, b) => priority.indexOf(a.c) - priority.indexOf(b.c),
@@ -176,7 +181,7 @@ export async function importBills(bills: { id: string; blob: Blob; createdAt: st
   await tx.done;
 }
 export async function resetDemo() {
-  if (mode !== 'demo') throw new Error('Only the demo workspace can be reset.');
+  if (mode !== 'demo' && !localOnly) throw new Error('Only the demo workspace can be reset.');
   await local.close();
   await new Promise<void>((resolve, reject) => {
     const r = indexedDB.deleteDatabase(`kotalabs-${workspace}-demo`);
