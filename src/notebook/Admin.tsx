@@ -1,3 +1,4 @@
+import { checkAccess, currentAccess, type Access } from './cache';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppUpdates } from '../App';
 import { Button, ErrorBox, Field } from '../components/ui';
@@ -5,19 +6,8 @@ import { client, checked } from './repository';
 import { PhotoView } from './Photos';
 import { money, type Measurement, type DesignPhoto } from './model';
 
-export type Access = {
-  is_admin: boolean;
-  paused: boolean;
-  media_verified: boolean;
-  changed_at: string;
-  pause_reason?: string | null;
-};
-export async function accessStatus(): Promise<Access> {
-  const result = checked(await client().rpc('notebook_access')) as Access;
-  if (!result || typeof result.is_admin !== 'boolean' || typeof result.paused !== 'boolean')
-    throw new Error('Access settings could not be verified.');
-  return result;
-}
+export type { Access } from './cache';
+export const accessStatus = () => checkAccess(true);
 export function privateAdminRoute() {
   return location.hash === '#super-admin';
 }
@@ -57,13 +47,30 @@ export function AccessBoundary({
     };
     const route = () => setPrivateRoute(privateAdminRoute());
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 15000);
+    // This small security heartbeat is not a data poll. Never poll hidden/offline tabs.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) void refresh();
+    }, 15000);
+    const visible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    const changed = () => {
+      const next = currentAccess();
+      setAccess(next);
+      if (!next) setError('Access could not be checked. Connect to the internet and retry.');
+    };
+    window.addEventListener('notebook-access', changed);
+    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('offline', refresh);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     window.addEventListener('hashchange', route);
     return () => {
       live = false;
       clearInterval(timer);
+      window.removeEventListener('notebook-access', changed);
+      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('offline', refresh);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
       window.removeEventListener('hashchange', route);

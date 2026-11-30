@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { setCacheOwner } from './notebook/cache';
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
@@ -93,6 +95,7 @@ export default function App() {
       .getSession()
       .then(({ data, error }) => {
         if (live) {
+          setCacheOwner(data.session?.user.id || null);
           setSession(data.session);
           setAuthReady(true);
           if (error) setAuthError(error.message);
@@ -105,6 +108,7 @@ export default function App() {
         }
       });
     const { data } = api.supabase.auth.onAuthStateChange((_, s) => {
+      setCacheOwner(s?.user.id || null);
       setSession(s);
       setAuthReady(true);
     });
@@ -223,25 +227,14 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
       window.removeEventListener('offline', connection);
     };
   }, []);
+  const customerQuery = useQuery({
+    ...api.customerOptions(current.id || ''),
+    enabled: signedIn && !!current.id && current.page === 'Customers',
+  });
   useEffect(() => {
-    let live = true;
-    if (!current.id) {
-      setSelected(undefined);
-      return;
-    }
-    setSelected(undefined);
-    api
-      .getCustomer(current.id)
-      .then((c) => {
-        if (live) setSelected(c);
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [current.id]);
+    setSelected(customerQuery.data);
+    if (customerQuery.error) setError(customerQuery.error.message);
+  }, [current.id, customerQuery.data, customerQuery.error]);
   function go(page: Page, id?: string) {
     location.hash = encodeURIComponent(page) + (id ? '/' + id : '');
     setCurrent({ page, id });
@@ -389,7 +382,12 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
           />
         </div>
         <div hidden={current.page !== 'Create Bill'}>
-          <Billing key={billKey} initial={billSeed} onFresh={() => startBill()} />
+          <Billing
+            key={billKey}
+            initial={billSeed}
+            active={current.page === 'Create Bill'}
+            onFresh={() => startBill()}
+          />
         </div>
         {current.page === 'Reports' && <Reports />}
       </main>
@@ -413,24 +411,13 @@ function Dashboard({
   reports: () => void;
   customers: () => void;
 }) {
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.dashboard>>>(),
-    [error, setError] = useState(''),
-    [revision, setRevision] = useState(0);
-  useEffect(() => {
-    if (!api.configured) return;
-    let live = true;
-    api
-      .dashboard()
-      .then((d) => {
-        if (live) setData(d);
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [revision]);
+  const {
+    data,
+    error: queryError,
+    refetch,
+  } = useQuery({ ...api.dashboardOptions(), enabled: api.configured });
+  const [actionError, setError] = useState('');
+  const error = actionError || queryError?.message || '';
   return (
     <>
       <section className="nb-welcome" aria-labelledby="welcome-heading">
@@ -587,7 +574,7 @@ function Dashboard({
           variant="secondary"
           onClick={() => {
             setError('');
-            setRevision((r) => r + 1);
+            void refetch();
           }}
         >
           Retry loading

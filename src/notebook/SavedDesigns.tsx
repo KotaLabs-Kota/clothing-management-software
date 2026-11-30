@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { useEffect, useState, useRef } from 'react';
 import { Button, ErrorBox } from '../components/ui';
 import type { DesignPhoto } from './model';
 import * as api from './repository';
@@ -9,7 +10,23 @@ function SavedDesignCard({ photo, onOpen }: { photo: DesignPhoto; onOpen: () => 
     [error, setError] = useState(''),
     [retry, setRetry] = useState(0);
   const url = useBlobURL(blob);
+  const element = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '200px' },
+    );
+    if (element.current) observer.observe(element.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!visible) return;
     let live = true;
     setError('');
     api
@@ -23,9 +40,9 @@ function SavedDesignCard({ photo, onOpen }: { photo: DesignPhoto; onOpen: () => 
     return () => {
       live = false;
     };
-  }, [photo.id, retry]);
+  }, [photo.id, retry, visible]);
   return (
-    <div className="nb-saved-design-card">
+    <div className="nb-saved-design-card" ref={element}>
       <div className="nb-saved-design-image">
         {url ? (
           <img src={url} alt={`Saved order design ${photo.position + 1}`} />
@@ -46,42 +63,22 @@ function SavedDesignCard({ photo, onOpen }: { photo: DesignPhoto; onOpen: () => 
   );
 }
 export default function SavedDesigns({ orderId }: { orderId: string | null }) {
-  const [rows, setRows] = useState<DesignPhoto[]>([]),
-    [page, setPage] = useState(0),
-    [hasMore, setHasMore] = useState(false),
-    [busy, setBusy] = useState(true),
-    [error, setError] = useState(''),
-    [retry, setRetry] = useState(0),
+  const [page, setPage] = useState(0),
     [view, setView] = useState<DesignPhoto>();
+  const results = useQueries({
+    queries: Array.from({ length: page + 1 }, (_, p) => ({
+      ...api.designsOptions(orderId || '', p),
+      enabled: !!orderId,
+    })),
+  });
+  const rows = results.flatMap((r) => r.data || []);
+  const busy = results.some((r) => r.isFetching),
+    error = results.find((r) => r.error)?.error?.message || '';
+  const hasMore = results.at(-1)?.data?.length === 20;
   useEffect(() => {
-    let live = true;
-    setRows([]);
     setPage(0);
-    setBusy(true);
-    setError('');
     setView(undefined);
-    if (!orderId) {
-      setBusy(false);
-      return;
-    }
-    api
-      .orderDesigns(orderId)
-      .then((result) => {
-        if (live) {
-          setRows(result);
-          setHasMore(result.length === 20);
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      })
-      .finally(() => {
-        if (live) setBusy(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [orderId, retry]);
+  }, [orderId]);
   return (
     <section aria-label="Saved order designs">
       <h3>Saved designs</h3>
@@ -92,7 +89,15 @@ export default function SavedDesigns({ orderId }: { orderId: string | null }) {
           {busy && !rows.length && <p>Loading saved designs…</p>}
           <ErrorBox error={error} />
           {error && (
-            <Button variant="secondary" disabled={busy} onClick={() => setRetry((n) => n + 1)}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                results.forEach((r) => {
+                  void r.refetch();
+                })
+              }
+            >
               Retry saved designs
             </Button>
           )}
@@ -107,24 +112,7 @@ export default function SavedDesigns({ orderId }: { orderId: string | null }) {
             ))}
           </div>
           {hasMore && !error && (
-            <Button
-              variant="secondary"
-              loading={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError('');
-                try {
-                  const result = await api.orderDesigns(orderId, page + 1);
-                  setRows((r) => [...r, ...result]);
-                  setPage((p) => p + 1);
-                  setHasMore(result.length === 20);
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
+            <Button variant="secondary" loading={busy} onClick={() => setPage((p) => p + 1)}>
               Load more designs
             </Button>
           )}

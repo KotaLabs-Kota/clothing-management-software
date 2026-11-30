@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { useHistory } from './queries';
 import { useEffect, useRef, useState } from 'react';
 import { Search, Plus, ArrowLeft, Camera, Edit2, Trash2 } from 'lucide-react';
 import { Button, Modal, Field, ErrorBox } from '../components/ui';
@@ -110,46 +112,29 @@ export function CustomerPicker({
   value,
   onPick,
   onOpen,
+  active = true,
 }: {
+  active?: boolean;
   value?: Customer;
   onPick: (c: Customer) => void;
   onOpen?: (c: Customer) => void;
 }) {
   const [query, setQuery] = useState(''),
-    [rows, setRows] = useState<Customer[]>([]),
     [page, setPage] = useState(0),
-    [count, setCount] = useState(0),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
     [add, setAdd] = useState(false);
-  const request = useRef(0);
+  const [debounced, setDebounced] = useState({ query: '', page: 0 });
   useEffect(() => {
-    const current = ++request.current;
-    if (api.configured) setBusy(true);
-    const timer = setTimeout(() => {
-      if (!api.configured) return;
-      setBusy(true);
-      setError('');
-      api
-        .customers(query, page)
-        .then((r) => {
-          if (current === request.current) {
-            setRows(r.rows);
-            setCount(r.count);
-          }
-        })
-        .catch((e) => {
-          if (current === request.current) setError(e.message);
-        })
-        .finally(() => {
-          if (current === request.current) setBusy(false);
-        });
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      request.current++;
-    };
+    const timer = setTimeout(() => setDebounced({ query, page }), 250);
+    return () => clearTimeout(timer);
   }, [query, page]);
+  const result = useQuery({
+    ...api.customersOptions(debounced.query, debounced.page),
+    enabled: api.configured && active,
+  });
+  const rows = result.data?.rows || [],
+    count = result.data?.count || 0;
+  const busy = result.isFetching || query !== debounced.query || page !== debounced.page;
+  const error = result.error?.message || '';
   return (
     <div className="nb-picker">
       <div className="nb-search">
@@ -240,70 +225,33 @@ export function CustomerDetail({
   onBill: (c: Customer) => void;
 }) {
   const [tab, setTab] = useState('Measurement photos'),
-    [photos, setPhotos] = useState<Measurement[]>([]),
-    [orders, setOrders] = useState<Order[]>([]),
-    [bills, setBills] = useState<Bill[]>([]),
     [photo, setPhoto] = useState<Measurement>(),
     [bill, setBill] = useState<Bill>(),
     [capture, setCapture] = useState(false),
     [edit, setEdit] = useState(false),
     [error, setError] = useState(''),
-    [loading, setLoading] = useState(false),
+    [mutating, setLoading] = useState(false),
     [photoPage, setPhotoPage] = useState(0),
     [orderPage, setOrderPage] = useState(0),
-    [billPage, setBillPage] = useState(0),
-    [more, setMore] = useState({ photos: true, orders: true, bills: true });
-  useEffect(() => {
-    let live = true;
-    setLoading(true);
-    setError('');
-    Promise.all([
-      api.history<Measurement>('measurements', customer.id),
-      api.history<Order>('orders', customer.id),
-      api.history<Bill>('bills', customer.id),
-    ])
-      .then(([p, o, b]) => {
-        if (live) {
-          setPhotos(p);
-          setOrders(o);
-          setBills(b);
-          setMore({ photos: p.length === 20, orders: o.length === 20, bills: b.length === 20 });
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [customer.id]);
-  async function loadMore() {
-    setLoading(true);
-    try {
-      if (tab === 'Measurement photos') {
-        const result = await api.history<Measurement>('measurements', customer.id, photoPage + 1);
-        setPhotoPage((p) => p + 1);
-        setPhotos((p) => [...p, ...result]);
-        setMore((m) => ({ ...m, photos: result.length === 20 }));
-      } else if (tab === 'Orders') {
-        const result = await api.history<Order>('orders', customer.id, orderPage + 1);
-        setOrderPage((p) => p + 1);
-        setOrders((p) => [...p, ...result]);
-        setMore((m) => ({ ...m, orders: result.length === 20 }));
-      } else {
-        const result = await api.history<Bill>('bills', customer.id, billPage + 1);
-        setBillPage((p) => p + 1);
-        setBills((p) => [...p, ...result]);
-        setMore((m) => ({ ...m, bills: result.length === 20 }));
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    [billPage, setBillPage] = useState(0);
+  const photoQuery = useHistory<Measurement>(
+    'measurements',
+    customer.id,
+    photoPage,
+    tab === 'Measurement photos',
+  );
+  const orderQuery = useHistory<Order>('orders', customer.id, orderPage, tab === 'Orders');
+  const billQuery = useHistory<Bill>('bills', customer.id, billPage, tab === 'Bills');
+  const photos = photoQuery.rows,
+    orders = orderQuery.rows,
+    bills = billQuery.rows;
+  const current =
+    tab === 'Measurement photos' ? photoQuery : tab === 'Orders' ? orderQuery : billQuery;
+  const loading = mutating || current.loading;
+  function loadMore() {
+    if (tab === 'Measurement photos') setPhotoPage((p) => p + 1);
+    else if (tab === 'Orders') setOrderPage((p) => p + 1);
+    else setBillPage((p) => p + 1);
   }
   return (
     <>
@@ -365,7 +313,7 @@ export function CustomerDetail({
           </div>
         )}
       </section>
-      <ErrorBox error={error} />
+      <ErrorBox error={error || current.error} />
       <section className="nb-panel">
         <div className="nb-tabs">
           {['Measurement photos', 'Orders', 'Bills'].map((t) => (
@@ -440,7 +388,7 @@ export function CustomerDetail({
             {!bills.length && !loading && <p>No previous bills.</p>}
           </div>
         )}
-        {more[tab === 'Measurement photos' ? 'photos' : tab === 'Orders' ? 'orders' : 'bills'] && (
+        {current.hasMore && (
           <Button variant="secondary" loading={loading} onClick={() => void loadMore()}>
             Load older {tab.toLowerCase()}
           </Button>
@@ -451,7 +399,6 @@ export function CustomerDetail({
           customerId={customer.id}
           onClose={() => setCapture(false)}
           onSaved={(p) => {
-            setPhotos((rows) => [p, ...rows.filter((r) => r.id !== p.id)]);
             setCapture(false);
           }}
         />

@@ -1,3 +1,4 @@
+import { useHistory } from './queries';
 import { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Camera, ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
@@ -112,9 +113,7 @@ export default function NewOrder({
 }) {
   const [step, setStep] = useState(initial ? 2 : 1),
     [customer, setCustomer] = useState<Customer | undefined>(initial),
-    [photos, setPhotos] = useState<Measurement[]>([]),
     [page, setPage] = useState(0),
-    [hasMore, setHasMore] = useState(false),
     [measurement, setMeasurement] = useState<Measurement>(),
     [view, setView] = useState<Measurement>(),
     [capture, setCapture] = useState(false),
@@ -130,30 +129,17 @@ export default function NewOrder({
     [saved, setSaved] = useState<Order>();
   const request = useRef(crypto.randomUUID()),
     designIds = useRef(new WeakMap<File, string>());
+  const measurementQuery = useHistory<Measurement>(
+    'measurements',
+    customer?.id,
+    page,
+    active && step === 2,
+  );
+  const photos = measurementQuery.rows,
+    hasMore = measurementQuery.hasMore;
   useEffect(() => {
-    if (!customer) return;
-    let live = true;
-    setPhotos([]);
     setMeasurement(undefined);
     setPage(0);
-    setBusy(true);
-    api
-      .history<Measurement>('measurements', customer.id)
-      .then((r) => {
-        if (live) {
-          setPhotos(r);
-          setHasMore(r.length === 20);
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      })
-      .finally(() => {
-        if (live) setBusy(false);
-      });
-    return () => {
-      live = false;
-    };
   }, [customer?.id]);
   useEffect(() => {
     if (step !== 5 || !measurement) return;
@@ -223,12 +209,13 @@ export default function NewOrder({
           ),
         )}
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error || measurementQuery.error} />
       <section className="nb-panel">
         {step === 1 && (
           <>
             <h2>Select customer</h2>
             <CustomerPicker
+              active={active && step === 1}
               value={customer}
               onPick={(c) => {
                 if (c.id !== customer?.id) {
@@ -255,7 +242,7 @@ export default function NewOrder({
             <p>
               Select a previous notebook photograph or add a new one. Nothing older is replaced.
             </p>
-            {busy && <p>Loading measurement history…</p>}
+            {measurementQuery.loading && <p>Loading measurement history…</p>}
             <div className="nb-photo-grid">
               {photos.map((p) => (
                 <div key={p.id}>
@@ -270,30 +257,14 @@ export default function NewOrder({
                 </div>
               ))}
             </div>
-            {!photos.length && !busy && <p>No saved measurement photographs yet.</p>}
+            {!photos.length && !measurementQuery.loading && (
+              <p>No saved measurement photographs yet.</p>
+            )}
             {hasMore && (
               <Button
                 variant="secondary"
-                loading={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const result = await api.history<Measurement>(
-                      'measurements',
-                      customer.id,
-                      page + 1,
-                    );
-                    setPhotos((p) => [
-                      ...new Map([...p, ...result].map((v) => [v.id, v])).values(),
-                    ]);
-                    setPage((p) => p + 1);
-                    setHasMore(result.length === 20);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
+                loading={measurementQuery.loading}
+                onClick={() => setPage((p) => p + 1)}
               >
                 Load older photographs
               </Button>
@@ -445,7 +416,6 @@ export default function NewOrder({
           customerId={customer.id}
           onClose={() => setCapture(false)}
           onSaved={(p) => {
-            setPhotos((rows) => [p, ...rows.filter((r) => r.id !== p.id)]);
             setMeasurement(p);
             setCapture(false);
           }}

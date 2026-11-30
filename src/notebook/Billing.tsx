@@ -1,3 +1,4 @@
+import { useHistory } from './queries';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
@@ -5,40 +6,32 @@ import { CustomerPicker } from './Customers';
 import { dateToday, paise, totals, money, type Customer, type Bill, type Order } from './model';
 import * as api from './repository';
 import { BillDocument } from './Documents';
-export default function Billing({ initial, onFresh }: { initial?: Customer; onFresh: () => void }) {
+export default function Billing({
+  initial,
+  onFresh,
+  active,
+}: {
+  initial?: Customer;
+  onFresh: () => void;
+  active: boolean;
+}) {
   const [customer, setCustomer] = useState<Customer | undefined>(initial),
     [items, setItems] = useState([{ description: 'Stitching', amount: '' }]),
     [discount, setDiscount] = useState('0'),
     [advance, setAdvance] = useState('0'),
     [date, setDate] = useState(dateToday()),
     [orderId, setOrderId] = useState(''),
-    [orders, setOrders] = useState<Order[]>([]),
     [page, setPage] = useState(0),
-    [hasMore, setHasMore] = useState(false),
     [bill, setBill] = useState<Bill>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const request = useRef(crypto.randomUUID());
+  const orderQuery = useHistory<Order>('orders', customer?.id, page, active && !bill);
+  const orders = orderQuery.rows,
+    hasMore = orderQuery.hasMore;
   useEffect(() => {
     setOrderId('');
-    setOrders([]);
     setPage(0);
-    if (!customer) return;
-    let live = true;
-    api
-      .history<Order>('orders', customer.id)
-      .then((o) => {
-        if (live) {
-          setOrders(o);
-          setHasMore(o.length === 20);
-        }
-      })
-      .catch((e) => {
-        if (live) setError(e.message);
-      });
-    return () => {
-      live = false;
-    };
   }, [customer?.id]);
   useEffect(() => {
     if (!customer || bill) return;
@@ -77,7 +70,7 @@ export default function Billing({ initial, onFresh }: { initial?: Customer; onFr
           New bill
         </Button>
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error || orderQuery.error} />
       {bill && customer ? (
         <section className="nb-panel">
           <p role="status">Bill saved to your shop records.</p>
@@ -87,7 +80,7 @@ export default function Billing({ initial, onFresh }: { initial?: Customer; onFr
         <>
           <section className="nb-panel">
             <h2>Select customer</h2>
-            <CustomerPicker value={customer} onPick={setCustomer} />
+            <CustomerPicker active={active} value={customer} onPick={setCustomer} />
           </section>
           {customer && (
             <form
@@ -154,16 +147,8 @@ export default function Billing({ initial, onFresh }: { initial?: Customer; onFr
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={async () => {
-                    try {
-                      const rows = await api.history<Order>('orders', customer.id, page + 1);
-                      setOrders((o) => [...o, ...rows]);
-                      setPage((p) => p + 1);
-                      setHasMore(rows.length === 20);
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  }}
+                  loading={orderQuery.loading}
+                  onClick={() => setPage((p) => p + 1)}
                 >
                   Load older orders
                 </Button>

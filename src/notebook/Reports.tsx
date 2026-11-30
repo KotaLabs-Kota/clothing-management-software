@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
 import JSZip from 'jszip';
 import { Button, Field, ErrorBox } from '../components/ui';
@@ -19,6 +20,10 @@ export default function Reports() {
     [designBatch, setDesignBatch] = useState(0),
     [page, setPage] = useState(0);
   const [legacy, setLegacy] = useState<string[]>([]);
+  const reportQuery = useQuery({ ...api.reportOptions(start, end), enabled: loaded });
+  useEffect(() => {
+    if (reportQuery.data) setRows(reportQuery.data);
+  }, [reportQuery.data]);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -85,7 +90,7 @@ export default function Reports() {
           range are included when they have no activity in the range. Linked orders are not
           double-counted.
         </p>
-        <ErrorBox error={error} />
+        <ErrorBox error={error || reportQuery.error?.message || ''} />
         {status && <p role="status">{status}</p>}
         {loaded && (
           <>

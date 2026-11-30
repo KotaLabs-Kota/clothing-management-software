@@ -6,6 +6,10 @@ Same React 19/TypeScript/Vite entry, reusable controls, PWA and Capacitor Androi
 
 `src/notebook/` contains the domain/repository, customer/photo flows, temporary canvas, order wizard, billing, documents and reports. Removed active legacy pages/studio no longer boot or sync. `src/db.ts`, legacy models/backups/files and tests remain for data-preservation compatibility, not active storage. `legacy.ts` separately reads existing local databases without creating or mutating them. Retained Firebase/OCR dependencies support the old adapters/native shell only; the notebook does not run OCR or typed measurements.
 
+## Shared read cache
+
+TanStack Query shares customer, history, dashboard, bill, report and saved-design reads across the existing screens. Private blobs and useful query snapshots have a bounded, session-key-encrypted IndexedDB tier; Workbox Cache Storage remains static-files-only. Successful mutations update/invalidate related views. See [Caching policy](CACHING.md) for TTLs, limits, security gates and verification. No database or Worker change is needed for this layer.
+
 ## Storage boundaries
 
 | Data                       | Location                              | Rules                                                                  |
