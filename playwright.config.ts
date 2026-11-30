@@ -32,7 +32,9 @@ export default defineConfig({
   },
   webServer: {
     command:
-      'VITE_SUPABASE_URL=https://notebook-test.supabase.co VITE_SUPABASE_ANON_KEY=test-public-key VITE_MEASUREMENTS_API_URL=https://photos.test npm run dev -- --port 5190',
+      process.env.TEST_BUILT_PWA === '1'
+        ? 'npm run preview -- --port 5190'
+        : 'VITE_SUPABASE_URL=https://notebook-test.supabase.co VITE_SUPABASE_ANON_KEY=test-public-key VITE_MEASUREMENTS_API_URL=https://photos.test npm run dev -- --port 5190',
     url: 'http://localhost:5190',
     reuseExistingServer: !process.env.CI,
   },

@@ -54,7 +54,34 @@ function route() {
     id: requested === 'Customers' && /^[a-f0-9-]{36}$/i.test(id || '') ? id : undefined,
   };
 }
+export type AppUpdates = {
+  needRefresh: boolean;
+  updateServiceWorker: (reloadPage?: boolean) => Promise<void>;
+};
 export default function App() {
+  // Register outside Workspace: login, paused and admin screens must detect new builds too.
+  const {
+    needRefresh: [needRefresh],
+    updateServiceWorker,
+  } = useRegisterSW();
+  const updates = { needRefresh, updateServiceWorker };
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const check = () => {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r?.update())
+        .catch(() => {});
+    };
+    const timer = window.setInterval(check, 5 * 60 * 1000);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('online', check);
+    };
+  }, []);
   const [session, setSession] = useState<Session | null>(null),
     [authReady, setAuthReady] = useState(!api.configured),
     [authError, setAuthError] = useState('');
@@ -95,11 +122,11 @@ export default function App() {
   if (api.configured && !session) return <Login error={authError} />;
   if (session)
     return (
-      <AccessBoundary key={session.user.id}>
-        <Workspace signedIn />
+      <AccessBoundary key={session.user.id} updates={updates}>
+        <Workspace signedIn updates={updates} />
       </AccessBoundary>
     );
-  return <Workspace key="setup" signedIn={false} />;
+  return <Workspace key="setup" signedIn={false} updates={updates} />;
 }
 function Login({ error: initial }: { error: string }) {
   const [email, setEmail] = useState(''),
@@ -170,7 +197,7 @@ function Login({ error: initial }: { error: string }) {
     </div>
   );
 }
-function Workspace({ signedIn }: { signedIn: boolean }) {
+function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdates }) {
   const [current, setCurrent] = useState(route),
     [selected, setSelected] = useState<Customer>(),
     [error, setError] = useState(''),
@@ -179,10 +206,7 @@ function Workspace({ signedIn }: { signedIn: boolean }) {
     [billSeed, setBillSeed] = useState<Customer>(),
     [orderKey, setOrderKey] = useState(0),
     [billKey, setBillKey] = useState(0);
-  const {
-    needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW();
+  const { needRefresh, updateServiceWorker } = updates;
   useEffect(() => {
     const change = () => {
         setCurrent(route());

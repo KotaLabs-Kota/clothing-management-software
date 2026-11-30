@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import type { AppUpdates } from '../App';
 import { Button, ErrorBox, Field } from '../components/ui';
 import { client, checked } from './repository';
 import { PhotoView } from './Photos';
@@ -23,7 +24,13 @@ export function privateAdminRoute() {
 const signOut = async () => {
   await client().auth.signOut();
 };
-export function AccessBoundary({ children }: { children: ReactNode }) {
+export function AccessBoundary({
+  children,
+  updates,
+}: {
+  children: ReactNode;
+  updates: AppUpdates;
+}) {
   const [access, setAccess] = useState<Access>(),
     [error, setError] = useState(''),
     [privateRoute, setPrivateRoute] = useState(privateAdminRoute);
@@ -62,6 +69,21 @@ export function AccessBoundary({ children }: { children: ReactNode }) {
       window.removeEventListener('hashchange', route);
     };
   }, []);
+  useEffect(() => {
+    // A paused owner has no mounted shop drafts. Apply a waiting app update here
+    // without adding any controls/text to the reason-only screen. Active shops
+    // retain the existing explicit update confirmation to protect unsaved work.
+    if (access?.paused && !access.is_admin && !privateRoute && updates.needRefresh)
+      void updates.updateServiceWorker(true).catch(() => {
+        /* Retry on the next page load. */
+      });
+  }, [
+    access?.paused,
+    access?.is_admin,
+    privateRoute,
+    updates.needRefresh,
+    updates.updateServiceWorker,
+  ]);
   if (!access)
     return (
       <div className="nb-login">
@@ -86,7 +108,7 @@ export function AccessBoundary({ children }: { children: ReactNode }) {
           </section>
         </div>
       );
-    return <Admin access={access} onAccess={setAccess} />;
+    return <Admin access={access} onAccess={setAccess} updates={updates} />;
   }
   if (access.paused)
     return (
@@ -97,7 +119,15 @@ export function AccessBoundary({ children }: { children: ReactNode }) {
   return children;
 }
 const tables = ['customers', 'measurements', 'orders', 'bills', 'bill_items'] as const;
-function Admin({ access, onAccess }: { access: Access; onAccess: (a: Access) => void }) {
+function Admin({
+  access,
+  onAccess,
+  updates,
+}: {
+  access: Access;
+  onAccess: (a: Access) => void;
+  updates: AppUpdates;
+}) {
   const [table, setTable] = useState<string>('customers'),
     [page, setPage] = useState(0),
     [rows, setRows] = useState<Record<string, unknown>[]>([]),
@@ -182,6 +212,20 @@ function Admin({ access, onAccess }: { access: Access; onAccess: (a: Access) => 
         </Button>
       </header>
       <ErrorBox error={error} />
+      {updates.needRefresh && (
+        <div className="nb-notice">
+          An app update is available.{' '}
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (confirm('Update the administrator page? Any unsaved reason will be discarded.'))
+                void updates.updateServiceWorker(true);
+            }}
+          >
+            Update app
+          </Button>
+        </div>
+      )}
       <section className="nb-panel nb-form">
         <h2>{access.paused ? 'Shop paused' : 'Shop active'}</h2>
         <p>Last access change: {new Date(access.changed_at).toLocaleString()}</p>
