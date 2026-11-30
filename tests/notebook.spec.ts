@@ -352,6 +352,34 @@ test('reopened linked bill shows only the saved designs from its order, with ful
   await page.getByRole('button', { name: 'View / share bill', exact: true }).click();
   const bill = page.getByRole('dialog', { name: 'Customer bill', exact: true });
   await expect(bill.getByAltText(/Saved order design/)).toHaveCount(2);
+  for (const width of [1024, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const cards = bill.locator('.nb-saved-design-card');
+    await expect(cards).toHaveCount(2);
+    for (const card of await cards.all()) {
+      const frame = (await card.locator('.nb-saved-design-image').boundingBox())!;
+      const image = (await card.getByRole('img').boundingBox())!;
+      const button = (await card.getByRole('button').boundingBox())!;
+      expect(Math.abs(frame.width - frame.height)).toBeLessThan(1);
+      expect(Math.abs(button.x - frame.x)).toBeLessThan(1);
+      expect(Math.abs(button.width - frame.width)).toBeLessThan(1);
+      expect(Math.abs(image.x + image.width / 2 - frame.x - frame.width / 2)).toBeLessThan(1);
+      expect(button.y).toBeGreaterThanOrEqual(frame.y + frame.height + 10);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await bill.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (width === 1024) {
+      const boxes = await cards.evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect().top),
+      );
+      expect(Math.abs(boxes[0] - boxes[1])).toBeLessThan(1);
+      if (process.env.NOTEBOOK_SCREENSHOTS)
+        await bill
+          .locator('.nb-saved-design-grid')
+          .screenshot({ path: 'artifacts/saved-designs-aligned.png' });
+    }
+  }
+  await page.setViewportSize({ width: 1366, height: 1024 });
   await bill.getByRole('button', { name: 'Open saved design 2', exact: true }).click();
   const full = page.getByRole('dialog', { name: 'Saved design photograph', exact: true });
   await expect(full.getByAltText('Saved design 2', { exact: true })).toBeVisible();

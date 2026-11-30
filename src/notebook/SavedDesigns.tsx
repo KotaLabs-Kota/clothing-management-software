@@ -25,15 +25,14 @@ function SavedDesignCard({ photo, onOpen }: { photo: DesignPhoto; onOpen: () => 
     };
   }, [photo.id, retry]);
   return (
-    <div>
-      {url && (
-        <img
-          className="nb-design-small"
-          src={url}
-          alt={`Saved order design ${photo.position + 1}`}
-        />
-      )}
-      {!blob && !error && <p>Loading design {photo.position + 1}…</p>}
+    <div className="nb-saved-design-card">
+      <div className="nb-saved-design-image">
+        {url ? (
+          <img src={url} alt={`Saved order design ${photo.position + 1}`} />
+        ) : (
+          <p>{error ? 'Preview unavailable' : `Loading design ${photo.position + 1}…`}</p>
+        )}
+      </div>
       <ErrorBox error={error} />
       {error && (
         <Button variant="secondary" onClick={() => setRetry((n) => n + 1)}>
@@ -102,7 +101,7 @@ export default function SavedDesigns({ orderId }: { orderId: string | null }) {
               No designs were saved with this order. Earlier temporary designs cannot be recovered.
             </p>
           )}
-          <div className="nb-photo-grid">
+          <div className="nb-saved-design-grid">
             {rows.map((photo) => (
               <SavedDesignCard key={photo.id} photo={photo} onOpen={() => setView(photo)} />
             ))}
