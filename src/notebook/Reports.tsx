@@ -16,6 +16,7 @@ export default function Reports() {
     [error, setError] = useState(''),
     [status, setStatus] = useState(''),
     [batch, setBatch] = useState(0),
+    [designBatch, setDesignBatch] = useState(0),
     [page, setPage] = useState(0);
   const [legacy, setLegacy] = useState<string[]>([]);
   async function run(fn: () => Promise<void>) {
@@ -204,7 +205,8 @@ export default function Reports() {
         <p>
           These backups include all dates, independent of the report filters. Keep them on a
           protected drive. Backups contain personal information and are not encrypted by KotaLabs.
-          Temporary designs are never included. Downloaded files are not automatic backups.
+          Unsaved drawings are not included. Download measurement and saved-design batches
+          separately. Downloaded files are not automatic backups.
         </p>
         <div className="nb-actions">
           <Button
@@ -262,9 +264,45 @@ export default function Reports() {
           </Button>
           <Button
             variant="secondary"
+            loading={busy}
+            onClick={() =>
+              void run(async () => {
+                const photos = await api.designBatch(designBatch);
+                if (!photos.length) {
+                  setStatus(
+                    'No more saved-design batches. Keep all previously downloaded batches.',
+                  );
+                  return;
+                }
+                const zip = new JSZip();
+                zip.file('design-index.data', JSON.stringify(photos));
+                for (let i = 0; i < photos.length; i++) {
+                  const p = photos[i];
+                  setStatus(`Preparing saved design ${i + 1} of ${photos.length}…`);
+                  zip.file(
+                    `${p.customer_id}/${p.order_id}/${p.id}.${p.content_type === 'image/png' ? 'png' : 'jpg'}`,
+                    await api.photoBlob(p.id, 'designs'),
+                  );
+                }
+                saveFile(
+                  await zip.generateAsync({ type: 'blob' }),
+                  `KotaLabs-designs-${dateToday()}-batch-${designBatch + 1}.zip`,
+                );
+                setStatus(
+                  `Design batch ${designBatch + 1} prepared. Complete the save and keep all batches. Restart photo backup if the save was cancelled.`,
+                );
+                setDesignBatch((n) => n + 1);
+              })
+            }
+          >
+            Save design batch {designBatch + 1} (up to 25)
+          </Button>
+          <Button
+            variant="secondary"
             disabled={busy}
             onClick={() => {
               setBatch(0);
+              setDesignBatch(0);
               setStatus('Photo backup restarted at batch 1.');
             }}
           >

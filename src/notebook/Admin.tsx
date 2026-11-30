@@ -3,7 +3,7 @@ import type { AppUpdates } from '../App';
 import { Button, ErrorBox, Field } from '../components/ui';
 import { client, checked } from './repository';
 import { PhotoView } from './Photos';
-import { money, type Measurement } from './model';
+import { money, type Measurement, type DesignPhoto } from './model';
 
 export type Access = {
   is_admin: boolean;
@@ -118,7 +118,14 @@ export function AccessBoundary({
     );
   return children;
 }
-const tables = ['customers', 'measurements', 'orders', 'bills', 'bill_items'] as const;
+const tables = [
+  'customers',
+  'measurements',
+  'orders',
+  'bills',
+  'bill_items',
+  'order_designs',
+] as const;
 function Admin({
   access,
   onAccess,
@@ -137,7 +144,7 @@ function Admin({
     [loading, setLoading] = useState(false),
     [changing, setChanging] = useState(false),
     [reload, setReload] = useState(0),
-    [photo, setPhoto] = useState<Measurement>();
+    [photo, setPhoto] = useState<Measurement | DesignPhoto>();
   useEffect(() => {
     let live = true;
     setLoading(true);
@@ -313,15 +320,16 @@ function Admin({
                 </div>
               ))}
             </dl>
-            {table === 'measurements' && row.upload_state === 'ready' && (
-              <Button
-                variant="secondary"
-                disabled={!access.media_verified}
-                onClick={() => setPhoto(row as unknown as Measurement)}
-              >
-                View private photo
-              </Button>
-            )}
+            {(table === 'measurements' || (table === 'order_designs' && Boolean(row.order_id))) &&
+              row.upload_state === 'ready' && (
+                <Button
+                  variant="secondary"
+                  disabled={!access.media_verified}
+                  onClick={() => setPhoto(row as unknown as Measurement | DesignPhoto)}
+                >
+                  View private photo
+                </Button>
+              )}
           </article>
         ))}
         <div className="nb-actions">

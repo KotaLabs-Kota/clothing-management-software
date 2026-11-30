@@ -230,7 +230,7 @@ export async function report(start: string, end: string): Promise<ReportRow[]> {
   ].sort((a, b) => a.activity_date.localeCompare(b.activity_date));
 }
 export async function backupRecords() {
-  const tables = ['customers', 'measurements', 'orders', 'bills', 'bill_items'];
+  const tables = ['customers', 'measurements', 'orders', 'bills', 'bill_items', 'order_designs'];
   const values = await Promise.all(tables.map((t) => all(t)));
   return {
     app: 'kotalabs-notebook',
@@ -255,9 +255,9 @@ export async function authToken() {
   return data.session.access_token;
 }
 export const photoServiceReady = Boolean(env.VITE_MEASUREMENTS_API_URL);
-export async function photoBlob(id: string) {
+export async function photoBlob(id: string, kind: 'measurements' | 'designs' = 'measurements') {
   if (!photoServiceReady) throw new Error('Private photo storage is not connected yet.');
-  const r = await fetch(`${env.VITE_MEASUREMENTS_API_URL}/measurements/${id}`, {
+  const r = await fetch(`${env.VITE_MEASUREMENTS_API_URL}/${kind}/${id}`, {
     headers: { Authorization: `Bearer ${await authToken()}` },
     cache: 'no-store',
   });
@@ -265,7 +265,7 @@ export async function photoBlob(id: string) {
     throw new Error(
       r.status === 401
         ? 'Please sign in again.'
-        : 'Could not open the measurement photograph. Please retry.',
+        : 'Could not open the private photograph. Please retry.',
     );
   return r.blob();
 }
@@ -275,15 +275,24 @@ export async function uploadPhoto(
   metadata: { customer_id: string; measurement_date: string; notes: string },
   onProgress: (p: number) => void,
 ): Promise<Measurement> {
+  return uploadImage<Measurement>(id, blob, metadata, onProgress, 'measurements');
+}
+async function uploadImage<T>(
+  id: string,
+  blob: Blob,
+  metadata: unknown,
+  onProgress: (p: number) => void,
+  kind: 'measurements' | 'designs',
+): Promise<T> {
   if (!photoServiceReady)
     throw new Error('Private photo storage is not connected yet. Nothing has been uploaded.');
   const token = await authToken();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', `${env.VITE_MEASUREMENTS_API_URL}/measurements/${id}`);
+    xhr.open('PUT', `${env.VITE_MEASUREMENTS_API_URL}/${kind}/${id}`);
     xhr.timeout = 120000;
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('Content-Type', 'image/jpeg');
+    xhr.setRequestHeader('Content-Type', blob.type);
     xhr.setRequestHeader('X-Photo-Metadata', encodeURIComponent(JSON.stringify(metadata)));
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.min(95, Math.round((e.loaded / e.total) * 95)));
@@ -308,4 +317,70 @@ export async function uploadPhoto(
     };
     xhr.send(blob);
   });
+}
+
+export async function orderDesigns(orderId: string, page = 0) {
+  return checked(
+    await client()
+      .from('order_designs')
+      .select('*')
+      .eq('order_id', orderId)
+      .eq('upload_state', 'ready')
+      .order('position')
+      .range(page * 20, page * 20 + 19),
+  ) as import('./model').DesignPhoto[];
+}
+export async function saveOrderDesigns(
+  id: string,
+  customerId: string,
+  measurementId: string,
+  date: string,
+  instructions: string,
+  designs: { id: string; file: File }[],
+  onProgress: (text: string) => void,
+) {
+  if (designs.length) {
+    if (!photoServiceReady)
+      throw new Error('Private design storage is not connected. The order has not been saved.');
+    const version = await fetch(`${env.VITE_MEASUREMENTS_API_URL}/control-version`, {
+      cache: 'no-store',
+    });
+    if (!version.ok || !(await version.json()).features?.includes('order-designs-v1'))
+      throw new Error(
+        'The photo Worker needs the design-storage update. Ask the administrator to update it; this order has not been saved.',
+      );
+    for (let i = 0; i < designs.length; i++) {
+      const design = designs[i];
+      await uploadImage(
+        design.id,
+        design.file,
+        { customer_id: customerId },
+        (p) => onProgress(`Saving design ${i + 1} of ${designs.length} · ${p}%`),
+        'designs',
+      );
+    }
+  }
+  onProgress('Linking designs and saving the order…');
+  return checked(
+    await client().rpc('save_notebook_order_designs', {
+      p_id: id,
+      p_customer: customerId,
+      p_measurement: measurementId,
+      p_date: date,
+      p_instructions: instructions.trim(),
+      p_designs: designs.map((d) => d.id),
+    }),
+  ) as Order;
+}
+
+export async function designBatch(page: number) {
+  return checked(
+    await client()
+      .from('order_designs')
+      .select('*')
+      .eq('upload_state', 'ready')
+      .order('created_at')
+      .order('id')
+      .range(page * 25, page * 25 + 24),
+  ) as import('./model').DesignPhoto[];
 }

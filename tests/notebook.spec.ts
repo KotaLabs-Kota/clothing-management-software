@@ -58,7 +58,7 @@ test('measurement gallery preview and replacement precede private upload; old ph
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   expect((await download).suggestedFilename()).toMatch(/measurement-.*\.jpg/);
 });
-test('order photo/canvas/notes/preview/Web-Share flow never persists temporary designs', async ({
+test('order photo/canvas/notes/preview/Web-Share flow saves selected designs privately', async ({
   page,
 }) => {
   const store = await setup(page);
@@ -80,7 +80,7 @@ test('order photo/canvas/notes/preview/Web-Share flow never persists temporary d
     .getByLabel('Stitching instructions', { exact: true })
     .fill('Keep fitting slightly loose.');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(page.getByAltText('Temporary design to share 1')).toBeVisible();
+  await expect(page.getByAltText('Design to share 1')).toBeVisible();
   await page.getByRole('button', { name: 'Save order', exact: true }).click();
   await expect(page.getByText(/No WhatsApp delivery is recorded/)).toBeVisible();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
@@ -89,7 +89,8 @@ test('order photo/canvas/notes/preview/Web-Share flow never persists temporary d
   expect(shared.text).toContain('Keep fitting slightly loose.');
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
-  expect(store.uploads).toHaveLength(0);
+  expect(store.uploads).toHaveLength(1);
+  expect(store.order_designs[0].order_id).toBe(store.orders[0].id);
 });
 test('skip design and show separate text/attachment fallback without delivery claims', async ({
   page,
@@ -126,6 +127,9 @@ test('itemised billing, integer totals, actual PDF bytes and date-filtered repor
   await page.getByRole('button', { name: 'Save bill & prepare PDF', exact: true }).click();
   await expect(page.getByText('Bill saved to your shop records.', { exact: true })).toBeVisible();
   expect(store.bills[0].balance_amount).toBe(55000);
+  await expect(
+    page.getByText('This bill has no linked order. No order designs are attached.'),
+  ).toBeVisible();
   const event = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF bill', exact: true }).click();
   const bytes = await readFile((await (await event).path())!);
@@ -256,7 +260,7 @@ test('friendly workspace keeps labelled colourful actions and usable targets at 
   }
 });
 
-test('multiple gallery designs and repeated camera captures append, remove and share without upload', async ({
+test('multiple gallery designs and repeated camera captures append, remove, save and share', async ({
   page,
 }) => {
   const store = await setup(page);
@@ -266,8 +270,8 @@ test('multiple gallery designs and repeated camera captures append, remove and s
   await page.locator('.nb-photo-card').click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   const photo = await notebookPhoto(page);
-  const gallery = page.getByLabel('Choose temporary design images', { exact: true });
-  const camera = page.getByLabel('Take temporary design photo', { exact: true });
+  const gallery = page.getByLabel('Choose design images', { exact: true });
+  const camera = page.getByLabel('Take design photo', { exact: true });
   await expect(gallery).toHaveAttribute('multiple', '');
   await expect(camera).toHaveAttribute('capture', 'environment');
   const chooser = page.waitForEvent('filechooser');
@@ -281,7 +285,7 @@ test('multiple gallery designs and repeated camera captures append, remove and s
     await expect(page.getByText(`${3 + i} design images selected`, { exact: true })).toBeVisible();
   }
   await page.getByRole('button', { name: 'Remove design 2', exact: true }).click();
-  await expect(page.getByAltText(/Selected temporary design/)).toHaveCount(3);
+  await expect(page.getByAltText(/Selected design/)).toHaveCount(3);
   await gallery.setInputFiles([
     { name: 'bad.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') },
     photo,
@@ -290,17 +294,172 @@ test('multiple gallery designs and repeated camera captures append, remove and s
   await expect(page.getByText('4 design images selected', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByAltText(/Selected temporary design/)).toHaveCount(4);
+  await expect(page.getByAltText(/Selected design/)).toHaveCount(4);
   await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(page.getByAltText(/Temporary design to share/)).toHaveCount(4);
+  await expect(page.getByAltText(/Design to share/)).toHaveCount(4);
   await page.getByRole('button', { name: 'Save order', exact: true }).click();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
   const shared = await page.evaluate(() => (window as any).shared);
   expect(shared.files).toHaveLength(5);
   expect(new Set(shared.files.map((f: { name: string }) => f.name)).size).toBe(5);
   expect(shared.files.slice(1).every((f: { type: string }) => f.type === 'image/jpeg')).toBe(true);
-  expect(store.uploads).toHaveLength(0);
+  expect(store.uploads).toHaveLength(4);
+  expect(store.order_designs).toHaveLength(4);
+  expect(store.order_designs.every((d) => d.order_id === store.orders[0].id)).toBe(true);
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
+});
+
+test('reopened linked bill shows only the saved designs from its order, with full-size viewing', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const photo = await notebookPhoto(page);
+  await page
+    .getByLabel('Choose design images', { exact: true })
+    .setInputFiles([photo, { ...photo, name: 'second.jpg' }]);
+  await expect(page.getByText('2 design images selected', { exact: true })).toBeVisible();
+  expect(store.order_designs).toHaveLength(0);
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(page.getByText(/Order ORD-1 saved/)).toBeVisible();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Create Bill', exact: true })
+    .click();
+  await page.getByRole('button', { name: person }).click();
+  await page
+    .getByRole('combobox', { name: 'Link an order (optional)', exact: true })
+    .selectOption(store.orders[0].id);
+  await page.getByLabel('Amount 1 (₹)', { exact: true }).fill('500');
+  await page.getByRole('button', { name: 'Save bill & prepare PDF', exact: true }).click();
+  await expect(page.getByAltText(/Saved order design/)).toHaveCount(2);
+  // A different job for this customer must not leak into this bill's gallery.
+  store.order_designs.push({
+    ...store.order_designs[0],
+    id: crypto.randomUUID(),
+    order_id: crypto.randomUUID(),
+  });
+  await page.goto('/#Customers/' + customerId);
+  await page.reload();
+  await page.getByRole('button', { name: 'Bills', exact: true }).click();
+  await page.getByRole('button', { name: 'View / share bill', exact: true }).click();
+  const bill = page.getByRole('dialog', { name: 'Customer bill', exact: true });
+  await expect(bill.getByAltText(/Saved order design/)).toHaveCount(2);
+  await bill.getByRole('button', { name: 'Open saved design 2', exact: true }).click();
+  const full = page.getByRole('dialog', { name: 'Saved design photograph', exact: true });
+  await expect(full.getByAltText('Saved design 2', { exact: true })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await full.getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('design-2.jpg');
+  expect(store.uploads).toHaveLength(2);
+});
+
+test('design upload failure preserves the draft and retry IDs without confirming a partial order', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const photo = await notebookPhoto(page);
+  await page
+    .getByLabel('Choose design images', { exact: true })
+    .setInputFiles([photo, { ...photo, name: 'second.jpg' }]);
+  await expect(page.getByText('2 design images selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const attempted: string[] = [];
+  let failed = false;
+  await page.route('https://photos.test/designs/**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      attempted.push(route.request().url());
+      if (attempted.length === 2 && !failed) {
+        failed = true;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ error: 'Design upload interrupted. Retry.' }),
+        });
+        return;
+      }
+    }
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Design upload interrupted');
+  expect(store.orders).toHaveLength(0);
+  expect(store.order_designs).toHaveLength(1);
+  expect(store.order_designs[0].order_id).toBe(null);
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(page.getByText(/Order ORD-1 saved/)).toBeVisible();
+  expect(attempted[2]).toBe(attempted[0]);
+  expect(attempted[3]).toBe(attempted[1]);
+  expect(store.order_designs).toHaveLength(2);
+  expect(store.orders).toHaveLength(1);
+});
+
+test('old Worker blocks saving selected designs honestly before uploading or creating the order', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.route('https://photos.test/control-version', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ protocol: 'notebook-control-v1' }),
+    }),
+  );
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page
+    .getByLabel('Choose design images', { exact: true })
+    .setInputFiles(await notebookPhoto(page));
+  await expect(page.getByText('1 design image selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Worker needs the design-storage update');
+  expect(store.uploads).toHaveLength(0);
+  expect(store.orders).toHaveLength(0);
+});
+
+test('record and saved-design backup batches include persisted attachments', async ({ page }) => {
+  const store = await setup(page);
+  store.order_designs.push({
+    id: crypto.randomUUID(),
+    customer_id: customerId,
+    order_id: crypto.randomUUID(),
+    position: 0,
+    content_type: 'image/jpeg',
+    upload_state: 'ready',
+    created_at: new Date().toISOString(),
+  });
+  await page.goto('/#Reports');
+  await page
+    .getByText('Keep a safe backup of shop records and photographs', { exact: true })
+    .click();
+  const records = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save all shop records', exact: true }).click();
+  const { default: JSZip } = await import('jszip');
+  const recordZip = await JSZip.loadAsync(await readFile((await (await records).path())!));
+  const data = JSON.parse(await recordZip.file('shop-records.data')!.async('string'));
+  expect(data.data.order_designs[0].id).toBe(store.order_designs[0].id);
+  const images = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save design batch 1 (up to 25)', exact: true }).click();
+  const imageZip = await JSZip.loadAsync(await readFile((await (await images).path())!));
+  expect(
+    Object.keys(imageZip.files).some((name) => name.endsWith(store.order_designs[0].id + '.jpg')),
+  ).toBe(true);
 });

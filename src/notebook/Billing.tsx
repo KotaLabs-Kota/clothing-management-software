@@ -146,6 +146,10 @@ export default function Billing({ initial, onFresh }: { initial?: Customer; onFr
                   </select>
                 </Field>
               </div>
+              <p>
+                To keep designs visible when this bill is reopened, link the order containing those
+                saved designs. No linked order means no attached designs.
+              </p>
               {hasMore && (
                 <Button
                   type="button"

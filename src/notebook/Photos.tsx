@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, Download, X, ZoomIn } from 'lucide-react';
 import { Button, Modal, Field, ErrorBox } from '../components/ui';
-import { dateToday, type Measurement } from './model';
+import { dateToday, type Measurement, type DesignPhoto } from './model';
 import { preparePhoto, saveFile } from './media';
 import * as api from './repository';
 export function useBlobURL(blob?: Blob) {
@@ -17,15 +17,22 @@ export function useBlobURL(blob?: Blob) {
   }, [blob]);
   return url;
 }
-export function PhotoView({ photo, onClose }: { photo: Measurement; onClose: () => void }) {
+export function PhotoView({
+  photo,
+  onClose,
+}: {
+  photo: Measurement | DesignPhoto;
+  onClose: () => void;
+}) {
   const [blob, setBlob] = useState<Blob>(),
     [error, setError] = useState(''),
     [zoom, setZoom] = useState(false);
+  const design = !('measurement_date' in photo);
   const url = useBlobURL(blob);
   useEffect(() => {
     let live = true;
     api
-      .photoBlob(photo.id)
+      .photoBlob(photo.id, design ? 'designs' : 'measurements')
       .then((b) => {
         if (live) setBlob(b);
       })
@@ -35,23 +42,35 @@ export function PhotoView({ photo, onClose }: { photo: Measurement; onClose: () 
     return () => {
       live = false;
     };
-  }, [photo.id]);
+  }, [photo.id, design]);
   return (
     <div
       className="nb-photo-full"
       role="dialog"
       aria-modal="true"
-      aria-label="Measurement photograph"
+      aria-label={design ? 'Saved design photograph' : 'Measurement photograph'}
     >
       <header>
         <div>
-          <strong>Measurement · {photo.measurement_date}</strong>
-          <p>{photo.notes}</p>
+          <strong>
+            {design
+              ? `Saved design ${photo.position + 1}`
+              : `Measurement · ${photo.measurement_date}`}
+          </strong>
+          {!design && <p>{photo.notes}</p>}
         </div>
         <Button
           variant="secondary"
           disabled={!blob}
-          onClick={() => blob && saveFile(blob, `measurement-${photo.measurement_date}.jpg`)}
+          onClick={() =>
+            blob &&
+            saveFile(
+              blob,
+              design
+                ? `design-${photo.position + 1}.${photo.content_type === 'image/png' ? 'png' : 'jpg'}`
+                : `measurement-${photo.measurement_date}.jpg`,
+            )
+          }
         >
           <Download size={19} />
           Download
@@ -71,7 +90,11 @@ export function PhotoView({ photo, onClose }: { photo: Measurement; onClose: () 
           <img
             className={zoom ? 'zoomed' : ''}
             src={url}
-            alt={`Measurement notebook page dated ${photo.measurement_date}`}
+            alt={
+              design
+                ? `Saved design ${photo.position + 1}`
+                : `Measurement notebook page dated ${photo.measurement_date}`
+            }
           />
         ) : (
           !error && <p>Opening private photograph…</p>

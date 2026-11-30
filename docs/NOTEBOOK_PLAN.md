@@ -1,5 +1,7 @@
 # Notebook redesign: inspected architecture and implementation plan
 
+**Scope update:** the owner subsequently approved permanent selected design attachments. The initial temporary-only design plan below is historical, superseded by DESIGN_STUDIO.md: selected images/drawings are saved privately with the order and shown in linked in-app bills; unselected canvas/drafts remain temporary. No retention/deletion was approved.
+
 ## Inspection before changes
 
 Existing frontend: React 19, TypeScript, Vite, Tailwind/custom CSS, hash navigation in App, Capacitor Android shell and PWA. Reusable primitives: Button, Field, ErrorBox, Modal, download/share cache helpers. Existing data: IndexedDB databases named `kotalabs-{workspace}-{demo|local-device|uid}`, Firebase Auth/Firestore, immutable typed measurements, local bill-image blobs. No Supabase schema or migration is present. No environment credentials are present in the checkout. The connected Supabase app is disconnected; Vercel project listing returned access denied. No live schema or production records could be inspected.

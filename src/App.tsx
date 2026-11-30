@@ -395,7 +395,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
       </main>
       <footer className="nb-footer">
         <Scissors size={16} aria-hidden="true" /> Made for your everyday stitching.
-        <span>Private records · Photo history kept · Designs stay temporary</span>
+        <span>Private records · Photo history kept · Selected designs saved with orders</span>
       </footer>
     </div>
   );

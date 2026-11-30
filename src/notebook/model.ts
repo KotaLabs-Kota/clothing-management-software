@@ -23,6 +23,15 @@ export type Measurement = {
   created_at: string;
   upload_state: 'pending' | 'ready';
 };
+export type DesignPhoto = {
+  id: string;
+  customer_id: string;
+  order_id: string | null;
+  position: number;
+  content_type: 'image/jpeg' | 'image/png';
+  upload_state: 'pending' | 'ready';
+  created_at: string;
+};
 export type Order = {
   id: string;
   customer_id: string;

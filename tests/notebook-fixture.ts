@@ -33,6 +33,7 @@ export async function setup(
     customers: [customer],
     measurements: [photo],
     orders: [],
+    order_designs: [],
     bills: [],
     bill_items: [],
     uploads: [],
@@ -161,7 +162,7 @@ export async function setup(
         return;
       }
     }
-    if (path === 'save_notebook_order') {
+    if (path === 'save_notebook_order' || path === 'save_notebook_order_designs') {
       let row = store.orders.find((o) => o.id === body.p_id);
       if (!row) {
         row = {
@@ -172,10 +173,15 @@ export async function setup(
           order_number: `ORD-${store.orders.length + 1}`,
           order_date: body.p_date,
           instructions: body.p_instructions,
+          design_ids: body.p_designs || [],
           status: 'Recorded',
           created_at: stamp,
         };
         store.orders.push(row);
+      }
+      for (const [position, id] of (body.p_designs || []).entries()) {
+        const design = store.order_designs.find((d) => d.id === id);
+        if (design) Object.assign(design, { order_id: row.id, position });
       }
       await send(row);
       return;
@@ -274,6 +280,15 @@ export async function setup(
       await route.fulfill({ status: 204, headers: cors });
       return;
     }
+    if (new URL(req.url()).pathname === '/control-version') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: cors,
+        body: JSON.stringify({ protocol: 'notebook-control-v1', features: ['order-designs-v1'] }),
+      });
+      return;
+    }
     if (req.method() === 'GET') {
       await route.fulfill({ status: 200, contentType: 'image/jpeg', headers: cors, body: jpg });
       return;
@@ -281,8 +296,21 @@ export async function setup(
     store.uploads.push(req.url());
     const metadata = JSON.parse(decodeURIComponent(req.headers()['x-photo-metadata'])),
       id = new URL(req.url()).pathname.split('/').at(-1)!;
-    const result = { ...photo, ...metadata, id };
-    if (!store.measurements.some((m) => m.id === id)) store.measurements.push(result);
+    const design = new URL(req.url()).pathname.startsWith('/designs/');
+    const result = design
+      ? {
+          id,
+          owner_id: owner,
+          customer_id: metadata.customer_id,
+          order_id: null,
+          position: 0,
+          content_type: req.headers()['content-type'],
+          upload_state: 'ready',
+          created_at: stamp,
+        }
+      : { ...photo, ...metadata, id };
+    const target = design ? store.order_designs : store.measurements;
+    if (!target.some((m) => m.id === id)) target.push(result);
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

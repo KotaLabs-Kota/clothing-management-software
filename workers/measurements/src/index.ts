@@ -89,10 +89,14 @@ export default {
         },
       });
     if (request.method === 'GET' && new URL(request.url).pathname === '/control-version')
-      return json({ protocol: 'notebook-control-v1' });
+      return json({ protocol: 'notebook-control-v1', features: ['order-designs-v1'] });
     try {
-      const match = new URL(request.url).pathname.match(/^\/measurements\/([a-f0-9-]+)$/i);
-      if (!match || !uuid.test(match[1])) throw new Problem(404, 'Photograph not found.');
+      const match = new URL(request.url).pathname.match(
+        /^\/(measurements|designs)\/([a-f0-9-]+)$/i,
+      );
+      if (!match || !uuid.test(match[2])) throw new Problem(404, 'Photograph not found.');
+      const design = match[1] === 'designs';
+      const table = design ? 'order_designs' : 'measurements';
       const token = request.headers.get('Authorization');
       if (!token?.startsWith('Bearer ')) throw new Problem(401, 'Please sign in.');
       const auth = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, {
@@ -104,15 +108,18 @@ export default {
       if (!['GET', 'PUT'].includes(request.method)) throw new Problem(405, 'Method not allowed.');
       // Use the END USER token for this security-definer RPC. A service-role JWT
       // here would bypass the intended identity checks. Never cache this decision.
-      const permission = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/notebook_media_access`, {
-        method: 'POST',
-        headers: {
-          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-          Authorization: token,
-          'Content-Type': 'application/json',
+      const permission = await fetch(
+        `${env.SUPABASE_URL}/rest/v1/rpc/${design ? 'notebook_design_access' : 'notebook_media_access'}`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: token,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ p_photo: request.method === 'GET' ? match[2] : null }),
         },
-        body: JSON.stringify({ p_photo: request.method === 'GET' ? match[1] : null }),
-      });
+      );
       if (!permission.ok) {
         if (permission.status === 400 || permission.status === 403)
           throw new Problem(
@@ -121,7 +128,11 @@ export default {
           );
         throw new Error('Photo access check unavailable');
       }
-      const access = (await permission.json()) as { owner_id: string; image_key?: string } | null;
+      const access = (await permission.json()) as {
+        owner_id: string;
+        image_key?: string;
+        content_type?: string;
+      } | null;
       if (!access) throw new Problem(404, 'Photograph not found.');
       if (!uuid.test(access.owner_id)) throw new Error('Invalid access result');
       if (request.method === 'PUT' && access.owner_id !== user.id)
@@ -147,7 +158,7 @@ export default {
         );
         return r;
       }
-      const id = match[1];
+      const id = match[2];
       if (request.method === 'GET') {
         if (!access.image_key?.startsWith(access.owner_id + '/'))
           throw new Problem(403, 'Access denied.');
@@ -160,41 +171,54 @@ export default {
         return new Response(object.body as unknown as BodyInit, {
           headers: {
             ...headers,
-            'Content-Type': 'image/jpeg',
-            'Content-Disposition': 'inline; filename="measurement.jpg"',
+            'Content-Type':
+              design && access.content_type === 'image/png' ? 'image/png' : 'image/jpeg',
+            'Content-Disposition': design
+              ? 'inline; filename="design-image"'
+              : 'inline; filename="measurement.jpg"',
           },
         });
       }
       if (request.method !== 'PUT') throw new Problem(405, 'Method not allowed.');
-      if (request.headers.get('Content-Type') !== 'image/jpeg')
-        throw new Problem(415, 'Only prepared measurement photographs can be uploaded.');
+      const contentType = request.headers.get('Content-Type');
+      if (contentType !== 'image/jpeg' && !(design && contentType === 'image/png'))
+        throw new Problem(415, 'Only prepared photographs can be uploaded.');
       const raw = request.headers.get('X-Photo-Metadata');
       if (!raw || raw.length > 16000) throw new Problem(400, 'Invalid photograph details.');
-      let metadata: { customer_id: string; measurement_date: string; notes: string };
+      let metadata: {
+        customer_id: string;
+        measurement_date?: string;
+        notes?: string;
+        content_type?: string;
+      };
       try {
         const input = JSON.parse(decodeURIComponent(raw));
         if (!input || typeof input !== 'object' || Array.isArray(input))
           throw new Error('Invalid metadata');
         // Copy only accepted fields. Untrusted JSON must never override id/owner_id,
         // upload state or object keys in a service-role database insert.
-        metadata = {
-          customer_id: input.customer_id,
-          measurement_date: input.measurement_date,
-          notes: input.notes,
-        };
+        metadata = design
+          ? { customer_id: input.customer_id, content_type: contentType! }
+          : {
+              customer_id: input.customer_id,
+              measurement_date: input.measurement_date,
+              notes: input.notes,
+            };
       } catch {
         throw new Problem(400, 'Invalid photograph details.');
       }
       if (
         !uuid.test(metadata.customer_id) ||
-        typeof metadata.notes !== 'string' ||
-        metadata.notes.length > 2000 ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(metadata.measurement_date) ||
-        !Number.isFinite(Date.parse(metadata.measurement_date)) ||
-        new Date(metadata.measurement_date).toISOString().slice(0, 10) !==
-          metadata.measurement_date ||
-        metadata.measurement_date < '1900-01-01' ||
-        metadata.measurement_date > '2100-12-31'
+        (!design &&
+          (typeof metadata.notes !== 'string' ||
+            metadata.notes.length > 2000 ||
+            typeof metadata.measurement_date !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(metadata.measurement_date) ||
+            !Number.isFinite(Date.parse(metadata.measurement_date)) ||
+            new Date(metadata.measurement_date).toISOString().slice(0, 10) !==
+              metadata.measurement_date ||
+            metadata.measurement_date < '1900-01-01' ||
+            metadata.measurement_date > '2100-12-31'))
       )
         throw new Problem(400, 'Check the customer, date and notes.');
       const customer = await rest('customers', {
@@ -207,20 +231,24 @@ export default {
       if (!((await customer.json()) as unknown[]).length)
         throw new Problem(404, 'Customer not available.');
       const bytes = await limitedBody(request);
-      if (
-        bytes.length < 4 ||
-        bytes[0] !== 255 ||
-        bytes[1] !== 216 ||
-        bytes[2] !== 255 ||
-        bytes.at(-2) !== 255 ||
-        bytes.at(-1) !== 217
-      )
-        throw new Problem(415, 'This is not a valid JPEG photograph.');
+      const validJPEG =
+        bytes.length >= 4 &&
+        bytes[0] === 255 &&
+        bytes[1] === 216 &&
+        bytes[2] === 255 &&
+        bytes.at(-2) === 255 &&
+        bytes.at(-1) === 217;
+      const validPNG =
+        bytes.length >= 20 &&
+        [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v) &&
+        [73, 69, 78, 68, 174, 66, 96, 130].every((v, i) => bytes[bytes.length - 8 + i] === v);
+      if (contentType === 'image/png' ? !validPNG : !validJPEG)
+        throw new Problem(415, 'This is not a valid prepared photograph.');
       const digest = await crypto.subtle.digest('SHA-256', bytes);
       const hash = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, '0')).join(
         '',
       );
-      const byId = await rest('measurements', {
+      const byId = await rest(table, {
         id: `eq.${id}`,
         owner_id: `eq.${user.id}`,
         select: '*',
@@ -231,6 +259,7 @@ export default {
         existing &&
         (existing.customer_id !== metadata.customer_id ||
           existing.content_hash !== hash ||
+          (design && existing.content_type !== contentType) ||
           existing.measurement_date !== metadata.measurement_date ||
           existing.notes !== metadata.notes)
       )
@@ -240,20 +269,22 @@ export default {
         );
       let row = existing;
       if (!row) {
-        const created = await rest('measurements', {}, 'POST', {
+        const created = await rest(table, {}, 'POST', {
           id,
           owner_id: user.id,
           ...metadata,
           content_hash: hash,
           upload_state: 'pending',
-          image_key: `${user.id}/${metadata.customer_id}/${metadata.measurement_date}/${id}.jpg`,
+          image_key: design
+            ? `${user.id}/${metadata.customer_id}/designs/${id}.${contentType === 'image/png' ? 'png' : 'jpg'}`
+            : `${user.id}/${metadata.customer_id}/${metadata.measurement_date}/${id}.jpg`,
         });
         if (created.ok) row = ((await created.json()) as any[])[0];
         else if (created.status === 409) {
-          const duplicate = await rest('measurements', {
+          const duplicate = await rest(table, {
             owner_id: `eq.${user.id}`,
             customer_id: `eq.${metadata.customer_id}`,
-            content_hash: `eq.${hash}`,
+            ...(design ? { id: `eq.${id}` } : { content_hash: `eq.${hash}` }),
             select: '*',
           });
           if (!duplicate.ok) throw new Error('Database unavailable');
@@ -261,19 +292,23 @@ export default {
         } else throw new Error('Database unavailable');
       }
       if (!row) throw new Problem(409, 'Upload conflict. Please retry.');
+      if (
+        design &&
+        (row.content_hash !== hash ||
+          row.customer_id !== metadata.customer_id ||
+          row.content_type !== contentType)
+      )
+        throw new Problem(409, 'This upload was already used for different design details.');
       if (row.upload_state === 'ready') return json(row);
       if (!row.image_key.startsWith(user.id + '/' + metadata.customer_id + '/'))
         throw new Problem(403, 'Access denied.');
       await env.MEASUREMENTS.put(row.image_key, bytes, {
-        httpMetadata: { contentType: 'image/jpeg', cacheControl: 'private, no-store' },
+        httpMetadata: { contentType: contentType!, cacheControl: 'private, no-store' },
         customMetadata: { sha256: hash },
       });
-      const done = await rest(
-        'measurements',
-        { id: `eq.${row.id}`, owner_id: `eq.${user.id}` },
-        'PATCH',
-        { upload_state: 'ready' },
-      );
+      const done = await rest(table, { id: `eq.${row.id}`, owner_id: `eq.${user.id}` }, 'PATCH', {
+        upload_state: 'ready',
+      });
       if (!done.ok) throw new Error('Photo stored; metadata confirmation pending');
       const result = ((await done.json()) as any[])[0];
       if (!result) throw new Error('Confirmation pending');

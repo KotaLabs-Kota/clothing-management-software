@@ -261,7 +261,10 @@ export default function Canvas({
           if (gesture.current) finish(e, true);
         }}
       />
-      <p>Finger or stylus. Drawings and design photos are temporary and are never uploaded.</p>
+      <p>
+        Finger or stylus. Use this design to add the drawing to your order. Only selected designs
+        are uploaded when you save the order.
+      </p>
       <div className="nb-actions">
         <Button variant="secondary" loading={busy} onClick={() => upload.current?.click()}>
           <ImagePlus size={20} />

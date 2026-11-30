@@ -8,19 +8,22 @@ Same React 19/TypeScript/Vite entry, reusable controls, PWA and Capacitor Androi
 
 ## Storage boundaries
 
-| Data                       | Location                              | Rules                                                                 |
-| -------------------------- | ------------------------------------- | --------------------------------------------------------------------- |
-| Owner identity/session     | Supabase Auth / SDK browser session   | Owner-managed accounts; secure device required                        |
-| Customers                  | Supabase `customers`                  | Unique owner/mobile, generated ID, timestamps, confirmed soft archive |
-| Measurement metadata       | Supabase `measurements`               | Customer/date/notes/key/hash/pending-ready, no image bytes            |
-| Measurement JPEGs          | Private R2                            | Authenticated Worker only; no public URLs                             |
-| Orders                     | Supabase `orders`                     | Pinned customer/measurement, date/instructions, idempotent RPC        |
-| Bills/items                | Supabase `bills`, `bill_items`        | Atomic validated RPC, integer paise, generated balance/number         |
-| Canvas/gallery design      | Component memory                      | No remote or local persistent storage; download/share only            |
-| Old records/bill originals | Original IndexedDB/Firebase           | Not deleted or automatically imported                                 |
-| Export/share copies        | User destination / native share cache | Outside database retention controls; protect recipients/backups       |
+| Data                       | Location                              | Rules                                                                  |
+| -------------------------- | ------------------------------------- | ---------------------------------------------------------------------- |
+| Owner identity/session     | Supabase Auth / SDK browser session   | Owner-managed accounts; secure device required                         |
+| Customers                  | Supabase `customers`                  | Unique owner/mobile, generated ID, timestamps, confirmed soft archive  |
+| Measurement metadata       | Supabase `measurements`               | Customer/date/notes/key/hash/pending-ready, no image bytes             |
+| Measurement JPEGs          | Private R2                            | Authenticated Worker only; no public URLs                              |
+| Orders                     | Supabase `orders`                     | Pinned customer/measurement, date/instructions, idempotent RPC         |
+| Bills/items                | Supabase `bills`, `bill_items`        | Atomic validated RPC, integer paise, generated balance/number          |
+| Selected order designs     | Private R2 + Supabase `order_designs` | Saved explicitly with order; linked bills show the same private images |
+| Unselected canvas/draft    | Component memory                      | Lost on reload unless selected and saved with order                    |
+| Old records/bill originals | Original IndexedDB/Firebase           | Not deleted or automatically imported                                  |
+| Export/share copies        | User destination / native share cache | Outside database retention controls; protect recipients/backups        |
 
 Supabase RLS scopes owner reads. Column grants limit customer updates; no frontend DELETE grant. Orders, bills and photo history have no general frontend update/delete permission. Composite foreign keys prevent cross-customer/owner associations. Bill/order functions validate `auth.uid()`, ownership and idempotent payload; no image payload is accepted. Worker uses a server-only service-role secret but explicitly validates the caller with Supabase Auth and filters every database lookup by owner. R2 binding credentials stay server-side. Auth and network transport require HTTPS.
+
+Selected designs use a new `save_notebook_order_designs` RPC: ready private upload reservations are locked/validated and linked atomically to the order in selection order. Stable retry IDs and the order manifest prevent duplicate or changed retry payloads. Bills reference that exact order; no cross-customer fallback is used. Designs use the same live pause/owner checks as measurements, with audited read-only admin viewing. JPEG photographs use the existing compression path; selected canvas exports remain PNG. See DESIGN_STUDIO.md for rollout and pending-reservation behavior.
 
 ## Upload and historical preservation
 
@@ -34,7 +37,7 @@ The initial workload is about 200 customers and 10–15 daily photos; list queri
 
 Native Capacitor Share or Web Share receives actual `File`/URI attachments. User chooses any contact. Unsupported browsers expose text-first plus individual downloads/shares. No WhatsApp API, delivery tracking or tailor database. Browser speech recognition is optional and may use the browser/provider's online service; manual typing remains available.
 
-Client PDFs render local-font Unicode text onto paginated canvas pages via jsPDF (English/Hindi fonts bundled); output text is rasterised, not a selectable accessible text PDF. Reports use explicit date semantics, formula-escaped CSV and no linked-order double counting. PDFs cap report rows at 2,000; CSV permits larger exports within repository safety limits. Backups page through all owner tables and export photos in batches of 25; they are manual snapshots, not transactional point-in-time/provider backups. Restore is an administrator-reviewed process, not an automatic UI action.
+In-app bills show saved designs for their linked order; bill PDFs still contain billing details only, not design images/public URLs. Client PDFs render local-font Unicode text onto paginated canvas pages via jsPDF (English/Hindi fonts bundled); output text is rasterised, not a selectable accessible text PDF. Reports use explicit date semantics, formula-escaped CSV and no linked-order double counting. PDFs cap report rows at 2,000; CSV permits larger exports within repository safety limits. Backups page through all owner tables (including design references), and export measurements and saved designs in separate batches of 25; they are manual snapshots, not transactional point-in-time/provider backups. Restore is an administrator-reviewed process, not an automatic UI action.
 
 ## Offline, privacy and release limits
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Share2, Download, MessageCircle } from 'lucide-react';
 import { Button, ErrorBox } from '../components/ui';
 import { saveFile, shareFiles, shareText } from './media';
+import SavedDesigns from './SavedDesigns';
 import { money, type Bill, type Person, type ReportRow } from './model';
 export type DocumentLine = { text: string; bold?: boolean; space?: number };
 export async function documentPDF(title: string, lines: DocumentLine[]) {
@@ -240,6 +241,10 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
           Balance <b>{money(bill.balance_amount)}</b>
         </span>
       </div>
+      <SavedDesigns key={bill.order_id || bill.id} orderId={bill.order_id} />
+      <p>
+        Saved designs are shown here in the app; the PDF bill contains the billing details only.
+      </p>
       <ErrorBox error={error} />
       <Button
         variant="secondary"

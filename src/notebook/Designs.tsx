@@ -62,7 +62,8 @@ export default function Designs({
     <>
       <p>
         Select several gallery images at once, or take photos one at a time. Each new photo is added
-        to your selection. Designs are temporary and are not stored with the order.
+        to your selection. Selected images and drawings will be stored privately when you save the
+        order. Link that order to a bill to view the designs later.
       </p>
       <ErrorBox error={error} />
       <div className="nb-actions">
@@ -81,7 +82,7 @@ export default function Designs({
         type="file"
         multiple
         accept="image/jpeg,image/png,image/webp"
-        aria-label="Choose temporary design images"
+        aria-label="Choose design images"
         disabled={busy}
         onChange={(e) => {
           const selected = Array.from(e.target.files || []);
@@ -95,7 +96,7 @@ export default function Designs({
         type="file"
         capture="environment"
         accept="image/jpeg,image/png,image/webp"
-        aria-label="Take temporary design photo"
+        aria-label="Take design photo"
         disabled={busy}
         onChange={(e) => {
           const selected = Array.from(e.target.files || []);
@@ -110,7 +111,7 @@ export default function Designs({
       <div className="nb-photo-grid">
         {files.map((file, i) => (
           <div key={file.name}>
-            <DesignPreview file={file} alt={`Selected temporary design ${i + 1}`} />
+            <DesignPreview file={file} alt={`Selected design ${i + 1}`} />
             <Button
               variant="secondary"
               disabled={busy}

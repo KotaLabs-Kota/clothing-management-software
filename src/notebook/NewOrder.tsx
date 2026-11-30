@@ -126,8 +126,10 @@ export default function NewOrder({
     [error, setError] = useState(''),
     [files, setFiles] = useState<File[]>([]),
     [preparing, setPreparing] = useState(false),
+    [saveProgress, setSaveProgress] = useState(''),
     [saved, setSaved] = useState<Order>();
-  const request = useRef(crypto.randomUUID());
+  const request = useRef(crypto.randomUUID()),
+    designIds = useRef(new WeakMap<File, string>());
   useEffect(() => {
     if (!customer) return;
     let live = true;
@@ -199,6 +201,7 @@ export default function NewOrder({
         </div>
         <Button
           variant="secondary"
+          disabled={busy || designBusy}
           onClick={() => {
             if (
               saved ||
@@ -338,11 +341,7 @@ export default function NewOrder({
               </button>
               {files[0] && <AttachmentPreview file={files[0]} />}
               {designs.map((file, i) => (
-                <DesignPreview
-                  key={file.name}
-                  file={file}
-                  alt={`Temporary design to share ${i + 1}`}
-                />
+                <DesignPreview key={file.name} file={file} alt={`Design to share ${i + 1}`} />
               ))}
             </div>
             <h3>Instructions</h3>
@@ -352,8 +351,8 @@ export default function NewOrder({
             {!saved ? (
               <>
                 <p>
-                  Save the order record before opening WhatsApp. Temporary designs will not be
-                  stored.
+                  Save the order and its selected designs before opening WhatsApp. Link this order
+                  when creating a bill to see these designs later.
                 </p>
                 <Button
                   loading={busy || preparing}
@@ -364,12 +363,21 @@ export default function NewOrder({
                     setError('');
                     try {
                       setSaved(
-                        await api.createOrder(
+                        await api.saveOrderDesigns(
                           request.current,
                           customer.id,
                           measurement.id,
                           date,
                           notes,
+                          designs.map((file) => {
+                            let id = designIds.current.get(file);
+                            if (!id) {
+                              id = crypto.randomUUID();
+                              designIds.current.set(file, id);
+                            }
+                            return { id, file };
+                          }),
+                          setSaveProgress,
                         ),
                       );
                     } catch (e) {
@@ -381,6 +389,13 @@ export default function NewOrder({
                 >
                   Save order
                 </Button>
+                {busy && saveProgress && <p role="status">{saveProgress}</p>}
+                {error && designs.length > 0 && (
+                  <p>
+                    Keep this screen open and retry. Completed uploads are reused; the order is only
+                    confirmed after every selected design is linked.
+                  </p>
+                )}
               </>
             ) : (
               <>

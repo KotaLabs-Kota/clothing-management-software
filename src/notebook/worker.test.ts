@@ -53,22 +53,39 @@ beforeEach(() => {
       return new Response(JSON.stringify({ id: owner }), {
         status: (init?.headers as any)?.Authorization === 'Bearer valid' ? 200 : 401,
       });
-    if (url.pathname.endsWith('/rpc/notebook_media_access')) {
+    if (
+      url.pathname.endsWith('/rpc/notebook_media_access') ||
+      url.pathname.endsWith('/rpc/notebook_design_access')
+    ) {
       const photo = JSON.parse(init?.body as string).p_photo;
       if (!photo) return Response.json({ owner_id: owner });
       const row = rows.find(
-        (r) => r.id === photo && r.owner_id === owner && r.upload_state === 'ready',
+        (r) =>
+          r.id === photo &&
+          r.owner_id === owner &&
+          r.upload_state === 'ready' &&
+          (!url.pathname.endsWith('notebook_design_access') || r.order_id),
       );
-      return Response.json(row ? { owner_id: row.owner_id, image_key: row.image_key } : null);
+      return Response.json(
+        row
+          ? { owner_id: row.owner_id, image_key: row.image_key, content_type: row.content_type }
+          : null,
+      );
     }
     if (url.pathname.endsWith('/customers'))
       return Response.json(
         url.searchParams.get('id') === `eq.${customer}` ? [{ id: customer }] : [],
       );
-    if (url.pathname.endsWith('/measurements')) {
+    if (url.pathname.endsWith('/measurements') || url.pathname.endsWith('/order_designs')) {
       if (init?.method === 'POST') {
         const body = JSON.parse(init.body as string);
-        if (rows.some((r) => r.id === body.id || r.content_hash === body.content_hash))
+        if (
+          rows.some(
+            (r) =>
+              r.id === body.id ||
+              (url.pathname.endsWith('/measurements') && r.content_hash === body.content_hash),
+          )
+        )
           return new Response('', { status: 409 });
         rows.push(body);
         return Response.json([body]);
@@ -298,7 +315,7 @@ describe('authenticated private R2 worker', () => {
       (await worker.fetch(new Request(`https://worker.test/measurements/${id}`), env)).status,
     ).toBe(401);
   });
-  it('has no design storage endpoint', async () => {
+  it('denies anonymous design uploads', async () => {
     expect(
       (
         await worker.fetch(
@@ -306,7 +323,82 @@ describe('authenticated private R2 worker', () => {
           env,
         )
       ).status,
-    ).toBe(404);
+    ).toBe(401);
     expect(put).not.toHaveBeenCalled();
+  });
+});
+
+function designRequest(
+  method = 'PUT',
+  data: BodyInit = jpeg as any,
+  extra: Record<string, string> = {},
+) {
+  const base = request(method, data, extra);
+  return new Request(base.url.replace('/measurements/', '/designs/'), base);
+}
+describe('persistent design uploads', () => {
+  it('stores private JPEG designs, reuses retry IDs and only reads linked images', async () => {
+    expect((await worker.fetch(designRequest(), env)).status).toBe(200);
+    expect(rows[0].image_key).toBe(`${owner}/${customer}/designs/${id}.jpg`);
+    expect((await worker.fetch(designRequest(), env)).status).toBe(200);
+    expect(put).toHaveBeenCalledOnce();
+    expect((await worker.fetch(designRequest('GET'), env)).status).toBe(404);
+    rows[0].order_id = crypto.randomUUID();
+    const response = await worker.fetch(designRequest('GET'), env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    expect(response.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(
+      (
+        await worker.fetch(
+          designRequest('PUT', new Uint8Array([255, 216, 255, 11, 255, 217]) as any),
+          env,
+        )
+      ).status,
+    ).toBe(409);
+  });
+  it('supports PNG drawings without allowing SVG or corrupt PNG data', async () => {
+    const png = new Uint8Array([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    expect(
+      (await worker.fetch(designRequest('PUT', png as any, { 'Content-Type': 'image/png' }), env))
+        .status,
+    ).toBe(200);
+    rows[0].order_id = crypto.randomUUID();
+    const response = await worker.fetch(designRequest('GET'), env);
+    expect(response.headers.get('Content-Type')).toBe('image/png');
+    expect(
+      (await worker.fetch(designRequest('PUT', '<svg/>', { 'Content-Type': 'image/svg+xml' }), env))
+        .status,
+    ).toBe(415);
+    expect(
+      (await worker.fetch(designRequest('PUT', 'bad', { 'Content-Type': 'image/png' }), env))
+        .status,
+    ).toBe(415);
+  });
+  it('checks pause/read-only authorization using the owner token before any R2 operation', async () => {
+    const original = fetchMock.getMockImplementation()! as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.includes('/rpc/notebook_design_access')) {
+        expect((init?.headers as any).Authorization).toBe('Bearer valid');
+        return Response.json({ message: 'paused' }, { status: 400 });
+      }
+      return original(input, init);
+    });
+    for (const method of ['GET', 'PUT'])
+      expect((await worker.fetch(designRequest(method), env)).status).toBe(403);
+    expect(put).not.toHaveBeenCalled();
+    expect(env.MEASUREMENTS.get).not.toHaveBeenCalled();
+  });
+  it('advertises design storage without changing the existing control protocol', async () => {
+    const response = await worker.fetch(new Request('https://worker.test/control-version'), env);
+    expect(await response.json()).toEqual({
+      protocol: 'notebook-control-v1',
+      features: ['order-designs-v1'],
+    });
   });
 });
