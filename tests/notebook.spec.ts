@@ -223,3 +223,34 @@ test('failed photo upload has an honest retry state and reuses its request ID', 
   expect(store.measurements).toHaveLength(2);
   expect(store.uploads).toHaveLength(1);
 });
+
+test('friendly workspace keeps labelled colourful actions and usable targets at narrow widths', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'What would you like to do?' })).toBeVisible();
+  const cards = page.locator('.nb-dashboard-actions > button');
+  await expect(cards).toHaveCount(4);
+  const colours = await cards.evaluateAll((els) =>
+    els.map((e) => getComputedStyle(e).backgroundColor),
+  );
+  expect(new Set(colours).size).toBe(4);
+  for (const width of [1366, 1024, 768, 393, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    for (const target of [
+      ...(await cards.all()),
+      ...(await page.getByRole('navigation').getByRole('button').all()),
+    ]) {
+      const bounds = await target.boundingBox();
+      expect(bounds!.height).toBeGreaterThanOrEqual(44);
+      expect(bounds!.width).toBeGreaterThanOrEqual(44);
+    }
+    if (process.env.NOTEBOOK_SCREENSHOTS && [1024, 393].includes(width)) {
+      await page.screenshot({ path: `artifacts/notebook-friendly-${width}.png`, fullPage: true });
+    }
+  }
+});

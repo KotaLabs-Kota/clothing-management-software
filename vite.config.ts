@@ -12,8 +12,8 @@ export default defineConfig({
       manifest: {
         name: 'KotaLabs Tailor Management',
         short_name: 'KotaLabs',
-        theme_color: '#102b4b',
-        background_color: '#f7f9fc',
+        theme_color: '#285f4e',
+        background_color: '#f7f7f0',
         display: 'standalone',
         start_url: '/',
         icons: [

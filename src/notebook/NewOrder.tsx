@@ -191,8 +191,9 @@ export default function NewOrder({
   }, [customer, saved]);
   return (
     <>
-      <div className="nb-heading">
+      <div className="nb-heading nb-page-intro">
         <div>
+          <span className="nb-eyebrow">LET’S MAKE SOMETHING</span>
           <h1>New Order</h1>
           <p>Customer → measurement photo → optional design → notes → preview & share</p>
         </div>

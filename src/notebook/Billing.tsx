@@ -61,8 +61,9 @@ export default function Billing({ initial, onFresh }: { initial?: Customer; onFr
   }
   return (
     <>
-      <div className="nb-heading">
+      <div className="nb-heading nb-page-intro">
         <div>
+          <span className="nb-eyebrow">THE FINISHING TOUCH</span>
           <h1>Create Bill</h1>
           <p>Work descriptions, prices and a clear remaining balance.</p>
         </div>

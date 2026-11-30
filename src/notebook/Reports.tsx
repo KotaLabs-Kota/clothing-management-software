@@ -33,8 +33,16 @@ export default function Reports() {
   }
   return (
     <>
-      <h1>Reports</h1>
-      <p>Choose dates, check the records, then download your report.</p>
+      <div className="nb-page-intro nb-heading">
+        <div>
+          <span className="nb-eyebrow">THE BIG PICTURE, WITHOUT THE FUSS</span>
+          <h1>Reports</h1>
+          <p>Pick your dates. See the details. Keep a copy.</p>
+        </div>
+        <span className="nb-page-icon">
+          <Download size={27} />
+        </span>
+      </div>
       <section className="nb-panel nb-form">
         <div className="nb-two">
           <Field label="Start date">

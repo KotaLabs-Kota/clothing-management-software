@@ -1,6 +1,19 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { BookOpen, Users, Plus, ReceiptText, FileDown, LogOut, Search } from 'lucide-react';
+import {
+  BookOpen,
+  Users,
+  Plus,
+  ReceiptText,
+  FileDown,
+  LogOut,
+  Search,
+  Scissors,
+  ArrowUpRight,
+  CalendarDays,
+  Info,
+  Clock3,
+} from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { Button, Field, ErrorBox } from './components/ui';
 import { cleanNativeShareCache } from './native';
@@ -106,8 +119,14 @@ function Login({ error: initial }: { error: string }) {
           }
         }}
       >
-        <h1>KotaLabs</h1>
-        <p>Your tailoring notebook</p>
+        <span className="nb-login-mark">
+          <Scissors size={30} />
+        </span>
+        <span className="nb-eyebrow">YOUR EVERYDAY TAILORING COMPANION</span>
+        <h1>
+          Welcome to KotaLabs<span className="nb-brand-dot">.</span>
+        </h1>
+        <p>Good to see you. Sign in to open your shop notebook.</p>
         <ErrorBox error={error} />
         <Field label="Email">
           <input
@@ -207,9 +226,12 @@ function Workspace({ signedIn }: { signedIn: boolean }) {
     <div className="notebook">
       <header className="nb-header">
         <a href="#Dashboard" aria-label="KotaLabs dashboard">
-          <BookOpen size={28} />
+          <span className="nb-brand-mark">
+            <Scissors size={25} strokeWidth={1.7} />
+          </span>
           <span>
-            KotaLabs<small>Tailoring notebook</small>
+            KotaLabs<span className="nb-brand-dot">.</span>
+            <small>Your tailoring companion</small>
           </span>
         </a>
         {signedIn && (
@@ -241,11 +263,17 @@ function Workspace({ signedIn }: { signedIn: boolean }) {
       </nav>
       <main className="nb-content">
         {(!api.configured || !api.photoServiceReady) && (
-          <div className="nb-notice" role="status">
-            Setup needed:{' '}
-            {!api.configured ? 'Supabase sign-in and records are not connected. ' : ''}
-            {!api.photoServiceReady ? 'Private measurement-photo storage is not connected. ' : ''}No
-            sample records are used. Ask the administrator to complete setup before shop use.
+          <div className="nb-setup-notice" role="status">
+            <Info size={21} aria-hidden="true" />
+            <div>
+              <strong>Let’s get your shop connected</strong>
+              <p>
+                {!api.configured ? 'Sign-in and records need setup. ' : ''}
+                {!api.photoServiceReady ? 'Private photo storage needs setup. ' : ''}
+                Your administrator needs to finish connecting these before you can save real shop
+                records. No sample data is shown.
+              </p>
+            </div>
           </div>
         )}
         {!online && (
@@ -299,8 +327,16 @@ function Workspace({ signedIn }: { signedIn: boolean }) {
             )
           ) : (
             <>
-              <h1>Customers</h1>
-              <p>Find a customer, open their notebook photographs, orders and bills.</p>
+              <div className="nb-page-intro nb-heading">
+                <span className="nb-page-icon">
+                  <Users size={27} />
+                </span>
+                <div>
+                  <span className="nb-eyebrow">FAMILIAR FACES, ALL IN ONE PLACE</span>
+                  <h1>Customers</h1>
+                  <p>A little book of your customers, their measurements and their stories.</p>
+                </div>
+              </div>
               <section className="nb-panel">
                 <CustomerPicker onPick={(c) => go('Customers', c.id)} />
               </section>
@@ -320,7 +356,8 @@ function Workspace({ signedIn }: { signedIn: boolean }) {
         {current.page === 'Reports' && <Reports />}
       </main>
       <footer className="nb-footer">
-        Private shop records · Measurement history is kept. Designs are temporary.
+        <Scissors size={16} aria-hidden="true" /> Made for your everyday stitching.
+        <span>Private records · Photo history kept · Designs stay temporary</span>
       </footer>
     </div>
   );
@@ -358,18 +395,151 @@ function Dashboard({
   }, [revision]);
   return (
     <>
-      <h1>Your shop notebook</h1>
-      <p>Customers, measurement photographs, orders and bills.</p>
+      <section className="nb-welcome" aria-labelledby="welcome-heading">
+        <div className="nb-welcome-copy">
+          <span className="nb-eyebrow">
+            <span /> A LITTLE MORE ORGANISED, EVERY DAY
+          </span>
+          <h1 id="welcome-heading">Your shop notebook</h1>
+          <p>
+            More time for the craft.
+            <br />
+            Less time looking for the details.
+          </p>
+          <div className="nb-welcome-tags">
+            <span>
+              <BookOpen size={16} /> Customers to remember
+            </span>
+            <span>
+              <Scissors size={16} /> Orders made simple
+            </span>
+          </div>
+        </div>
+        <div className="nb-welcome-art" aria-hidden="true">
+          <svg viewBox="0 0 340 220" fill="none">
+            <circle cx="183" cy="113" r="97" fill="#c8e4d9" />
+            <path
+              d="M18 163C72 196 86 129 52 125C20 123 65 218 145 184M242 34C296 8 329 57 296 73C270 84 259 42 321 112"
+              stroke="#6b9b88"
+              strokeWidth="2"
+              strokeDasharray="5 6"
+              strokeLinecap="round"
+            />
+            <g transform="rotate(-8 176 110)">
+              <rect x="105" y="31" width="133" height="168" rx="12" fill="#85b7a1" />
+              <rect x="98" y="24" width="133" height="168" rx="12" fill="#fffdf6" />
+              <path d="M120 24V192" stroke="#e5c4a7" strokeWidth="2" />
+              <path
+                d="M139 65H207M139 85H193M139 121H207M139 141H198M139 161H177"
+                stroke="#d4ddd3"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+              <rect x="138" y="43" width="40" height="6" rx="3" fill="#377a66" />
+              <path
+                d="M140 100L145 105L154 95"
+                stroke="#377a66"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M91 48H107M91 77H107M91 106H107M91 135H107M91 164H107"
+                stroke="#d49d70"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+            </g>
+            <g transform="rotate(23 251 121)">
+              <rect x="245" y="65" width="13" height="107" rx="4" fill="#db9870" />
+              <path d="M245 158L251.5 177L258 158" fill="#f0d7b5" />
+              <path d="M249 169L251.5 177L254 169" fill="#315b50" />
+              <path d="M245 77H258" stroke="#f9d9bd" strokeWidth="5" />
+            </g>
+            <circle cx="77" cy="66" r="24" fill="#f6d6b5" />
+            <path
+              d="M67 66L74 73L88 59"
+              stroke="#89512b"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="287" cy="169" r="27" fill="#fff5df" />
+            <path
+              d="M274 169H300M287 156V182"
+              stroke="#9b7041"
+              strokeWidth="2"
+              strokeDasharray="3 3"
+            />
+            <circle cx="287" cy="169" r="17" stroke="#d9bc91" strokeWidth="2" />
+          </svg>
+          <span className="nb-art-caption">Every detail, in good hands.</span>
+        </div>
+      </section>
+      <div className="nb-section-title">
+        <div>
+          <span className="nb-eyebrow">LET’S GET STARTED</span>
+          <h2>What would you like to do?</h2>
+        </div>
+        <span className="nb-date">
+          <CalendarDays size={16} />{' '}
+          {new Intl.DateTimeFormat('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            weekday: 'short',
+          }).format(new Date())}
+        </span>
+      </div>
       <div className="nb-dashboard-actions">
         {[
-          { name: 'Customers', icon: Users, action: customers },
-          { name: 'New Order', icon: Plus, action: newOrder },
-          { name: 'Create Bill', icon: ReceiptText, action: newBill },
-          { name: 'Reports', icon: FileDown, action: reports },
+          {
+            name: 'Customers',
+            icon: Users,
+            action: customers,
+            tone: 'sage',
+            hint: 'Find a familiar face',
+            detail: 'Photos, orders & history',
+          },
+          {
+            name: 'New Order',
+            icon: Scissors,
+            action: newOrder,
+            tone: 'peach',
+            hint: 'Bring an idea to life',
+            detail: 'Measurements & instructions',
+          },
+          {
+            name: 'Create Bill',
+            icon: ReceiptText,
+            action: newBill,
+            tone: 'lavender',
+            hint: 'Wrap up the details',
+            detail: 'Itemised bills & payments',
+          },
+          {
+            name: 'Reports',
+            icon: FileDown,
+            action: reports,
+            tone: 'sand',
+            hint: 'See it all together',
+            detail: 'Date-wise PDF & CSV',
+          },
         ].map((a) => (
-          <button key={a.name} onClick={a.action}>
-            <a.icon size={28} />
-            <span>{a.name}</span>
+          <button
+            key={a.name}
+            onClick={a.action}
+            className={`nb-action-${a.tone}`}
+            aria-label={a.name}
+          >
+            <div className="nb-action-top">
+              <span className="nb-action-icon">
+                <a.icon size={25} strokeWidth={1.7} />
+              </span>
+              <ArrowUpRight size={20} className="nb-action-arrow" />
+            </div>
+            <small>{a.hint}</small>
+            <span className="nb-action-name">{a.name}</span>
+            <span className="nb-action-detail">{a.detail}</span>
           </button>
         ))}
       </div>
@@ -387,34 +557,75 @@ function Dashboard({
       )}
       <div className="nb-stats">
         <div>
-          <span>Total customers</span>
+          <span className="nb-stat-icon">
+            <Users size={22} />
+          </span>
+          <span className="nb-stat-label">
+            Total customers<small>Your growing customer book</small>
+          </span>
           <b>{data?.count ?? '—'}</b>
         </div>
         <div>
-          <span>Today’s orders</span>
+          <span className="nb-stat-icon nb-stat-peach">
+            <Scissors size={22} />
+          </span>
+          <span className="nb-stat-label">
+            Today’s orders<small>A little look at today</small>
+          </span>
           <b>{data?.today ?? '—'}</b>
         </div>
       </div>
-      <section className="nb-panel">
-        <h2>
-          <Search size={22} />
-          Find a customer
-        </h2>
+      <section className="nb-panel nb-find-panel">
+        <div className="nb-section-title">
+          <div>
+            <h2>
+              <Search size={21} /> Find a customer
+            </h2>
+            <p>A name or mobile number is all you need.</p>
+          </div>
+          <span className="nb-section-chip">
+            <BookOpen size={15} /> Customer book
+          </span>
+        </div>
         <CustomerPicker onPick={open} />
       </section>
       <div className="nb-two">
         <section className="nb-panel">
-          <h2>Recent customers</h2>
+          <h2>
+            <Users size={20} /> Recent customers
+          </h2>
           {data?.recent.map((c) => (
             <button className="nb-list-link" key={c.id} onClick={() => open(c)}>
               <b>{c.name}</b>
               <span>{c.phone}</span>
             </button>
           ))}
-          {data && !data.recent.length && <p>No customers yet.</p>}
+          {(!data || !data.recent.length) && (
+            <div className="nb-empty">
+              <span>
+                <Users size={25} />
+              </span>
+              <strong>
+                {!api.configured
+                  ? 'Your customer book starts here'
+                  : data
+                    ? 'A new face? Add them to your book.'
+                    : 'Opening your customer book…'}
+              </strong>
+              <p>
+                {!api.configured
+                  ? 'Connect your shop to start keeping everyone’s details together.'
+                  : data
+                    ? 'Add your first customer using the search box above.'
+                    : 'Your recent customers will appear here.'}
+              </p>
+            </div>
+          )}
         </section>
         <section className="nb-panel">
-          <h2>Today’s recent orders</h2>
+          <h2>
+            <Clock3 size={20} /> Today’s recent orders
+          </h2>
           {data?.orders.map((o) => (
             <button
               className="nb-list-link"
@@ -432,7 +643,27 @@ function Dashboard({
               </span>
             </button>
           ))}
-          {data && !data.orders.length && <p>No orders today.</p>}
+          {(!data || !data.orders.length) && (
+            <div className="nb-empty nb-empty-peach">
+              <span>
+                <Scissors size={25} />
+              </span>
+              <strong>
+                {!api.configured
+                  ? 'Ready for the next great fit'
+                  : data
+                    ? 'A fresh start for today'
+                    : 'Checking today’s orders…'}
+              </strong>
+              <p>
+                {!api.configured
+                  ? 'Once connected, the orders you save today will appear here.'
+                  : data
+                    ? 'New orders will be right here when you save them.'
+                    : 'Just gathering the details.'}
+              </p>
+            </div>
+          )}
         </section>
       </div>
     </>
