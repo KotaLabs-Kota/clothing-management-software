@@ -32,6 +32,9 @@ beforeAll(async () => {
   );
   await db.exec(readFileSync('supabase/migrations/20261130161615_notebook_admin.sql', 'utf8'));
   await db.exec(
+    readFileSync('supabase/migrations/20261130164734_notebook_pause_message.sql', 'utf8'),
+  );
+  await db.exec(
     `insert into notebook_private.admins(user_id) values('${admin}'),('${unconfirmed}');`,
   );
   await actor(owner);
@@ -132,7 +135,10 @@ describe('server-protected administrator and pause controls', () => {
     await expect(
       db.query(`insert into customers(name,phone) values('Blocked','9988776655')`),
     ).rejects.toThrow(/paused/);
-    expect((await rpc('notebook_access')).paused).toBe(true);
+    expect(await rpc('notebook_access')).toMatchObject({
+      paused: true,
+      pause_reason: 'Maintenance check',
+    });
   });
   it('blocks security-definer save retries and privileged Worker mutations while paused', async () => {
     await actor(owner);
@@ -161,6 +167,7 @@ describe('server-protected administrator and pause controls', () => {
     await expect(rpc('notebook_media_access', [null])).rejects.toThrow(/paused/);
     await actor(admin);
     expect((await rpc('notebook_media_access', [photo])).owner_id).toBe(owner);
+    expect((await rpc('notebook_access')).pause_reason).toBe('Maintenance check');
     await expect(rpc('notebook_media_access', [null])).rejects.toThrow(/read-only/);
     expect((await rpc('notebook_admin_audit', [0]))[0]).toMatchObject({
       action: 'view_photo',
@@ -173,6 +180,7 @@ describe('server-protected administrator and pause controls', () => {
     await actor(owner);
     expect((await db.query('select * from customers')).rows).toHaveLength(1);
     expect((await rpc('notebook_media_access', [photo])).owner_id).toBe(owner);
+    expect((await rpc('notebook_access')).pause_reason).toBeNull();
     await actor(other);
     expect(await rpc('notebook_media_access', [photo])).toBe(null);
     expect((await db.query('select * from customers')).rows).toHaveLength(0);

@@ -9,6 +9,7 @@ export type Access = {
   paused: boolean;
   media_verified: boolean;
   changed_at: string;
+  pause_reason?: string | null;
 };
 export async function accessStatus(): Promise<Access> {
   const result = checked(await client().rpc('notebook_access')) as Access;
@@ -89,22 +90,9 @@ export function AccessBoundary({ children }: { children: ReactNode }) {
   }
   if (access.paused)
     return (
-      <div className="nb-login">
-        <section className="nb-panel nb-form">
-          <h1>Shop access is paused</h1>
-          <p>
-            Your stored records and photographs have not been deleted. Contact the administrator to
-            resume access.
-          </p>
-          <p>
-            Access is rechecked automatically. Files previously downloaded to your device cannot be
-            recalled.
-          </p>
-          <Button variant="secondary" onClick={signOut}>
-            Sign out
-          </Button>
-        </section>
-      </div>
+      <main className="nb-paused-message" role="status" aria-live="polite">
+        <h1>{access.pause_reason || 'Shop access is paused'}</h1>
+      </main>
     );
   return children;
 }
@@ -208,7 +196,7 @@ function Admin({ access, onAccess }: { access: Access; onAccess: (a: Access) => 
             maxLength={500}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Required for the audit trail"
+            placeholder="Required; shown to the shop when paused"
           />
         </Field>
         <Button

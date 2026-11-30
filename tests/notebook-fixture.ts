@@ -36,7 +36,15 @@ export async function setup(
     bills: [],
     bill_items: [],
     uploads: [],
-    access: [{ is_admin: admin, paused, media_verified: mediaVerified, changed_at: stamp }],
+    access: [
+      {
+        is_admin: admin,
+        paused,
+        media_verified: mediaVerified,
+        changed_at: stamp,
+        pause_reason: paused ? 'Maintenance in progress' : null,
+      },
+    ],
     audit: [],
   };
   await page.addInitScript(
@@ -131,6 +139,7 @@ export async function setup(
       }
       if (path === 'notebook_admin_pause') {
         store.access[0].paused = body.p_paused;
+        store.access[0].pause_reason = body.p_paused ? body.p_reason : null;
         store.audit.unshift({
           id: store.audit.length + 1,
           action: body.p_paused ? 'pause' : 'resume',

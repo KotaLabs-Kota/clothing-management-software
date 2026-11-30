@@ -16,7 +16,11 @@ test('ordinary shop has no admin navigation and direct admin route denies access
 test('paused shop hides its workspace without hiding admin resume', async ({ page }) => {
   await setup(page, { paused: true });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Shop access is paused' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Maintenance in progress' })).toBeVisible();
+  await expect(page.locator('body')).toHaveText('Maintenance in progress');
+  await expect(page.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('heading')).toHaveCSS('color', 'rgb(185, 28, 28)');
+  await expect(page.getByRole('heading')).toHaveCSS('font-weight', '800');
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
 
@@ -74,10 +78,31 @@ test('an already-open owner workspace reacts to pause and resume checks', async 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
   store.access[0].paused = true;
+  store.access[0].pause_reason = 'Maintenance in progress';
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByRole('heading', { name: 'Shop access is paused' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Maintenance in progress' })).toBeVisible();
+  await expect(page.locator('body')).toHaveText('Maintenance in progress');
+  await expect(page.getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('heading')).toHaveCSS('color', 'rgb(185, 28, 28)');
+  await expect(page.getByRole('heading')).toHaveCSS('font-weight', '800');
   await expect(page.getByRole('navigation')).toHaveCount(0);
   store.access[0].paused = false;
+  store.access[0].pause_reason = null;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+});
+
+test('pause reason is plain text, wraps on mobile and contains no extra controls', async ({
+  page,
+}) => {
+  const store = await setup(page, { paused: true });
+  const reason = 'भुगतान बाकी है\n<img src=x onerror="window.injected=true">';
+  store.access[0].pause_reason = reason;
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/');
+  await expect(page.getByRole('heading')).toHaveText(reason);
+  await expect(page.locator('body')).toHaveText(reason);
+  await expect(page.locator('main img, main button, main a')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => (window as any).injected)).toBeUndefined();
 });

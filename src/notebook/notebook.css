@@ -1490,3 +1490,22 @@ img {
     line-height: 1.6;
   }
 }
+
+/* Paused shop: the administrator's message is the only visible UI. */
+.nb-paused-message {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 5vw, 64px);
+}
+.nb-paused-message h1 {
+  margin: 0;
+  max-width: 100%;
+  color: #b91c1c;
+  font-weight: 800;
+  font-size: clamp(24px, 4vw, 48px);
+  line-height: 1.4;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
