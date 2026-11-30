@@ -1,3 +1,4 @@
+// LEGACY DATA ADAPTER: not imported by the notebook UI. Retained for explicit export/migration only.
 import { openDB, type IDBPDatabase } from 'idb';
 import { initializeApp } from 'firebase/app';
 import {

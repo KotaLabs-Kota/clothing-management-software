@@ -24,17 +24,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         globIgnores: ['ocr/**'],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => url.pathname.startsWith('/ocr/'),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'kotalabs-ocr',
-              expiration: { maxEntries: 30, maxAgeSeconds: 31536000 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
       },
     }),
   ],
@@ -43,10 +32,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
           backup: ['jszip', 'zod'],
           react: ['react', 'react-dom/client'],
-          ocr: ['tesseract.js'],
         },
       },
     },

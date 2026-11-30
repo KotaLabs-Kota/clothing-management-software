@@ -1,0 +1,225 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { setup, notebookPhoto, customerId } from './notebook-fixture';
+const person = /Priya Sharma.*9876543210/;
+test('five-section navigation, duplicate prevention, edit and customer archive retain photo history', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  if (process.env.NOTEBOOK_SCREENSHOTS)
+    await page.screenshot({ path: 'artifacts/notebook-dashboard-tablet.png', fullPage: true });
+  const nav = page.getByRole('navigation');
+  await expect(nav.getByRole('button')).toHaveCount(5);
+  expect(await nav.innerText()).not.toMatch(/Tailor|Settings|Measurements|Studio/);
+  await expect(page.getByRole('button', { name: /notification/i })).toHaveCount(0);
+  await nav.getByRole('button', { name: 'Customers', exact: true }).click();
+  await page.getByRole('button', { name: 'Add customer', exact: true }).click();
+  await page.getByLabel('Full name', { exact: true }).fill('Duplicate');
+  await page.getByLabel('Mobile number', { exact: true }).fill('9876543210');
+  await page.getByRole('button', { name: 'Save customer', exact: true }).click();
+  await expect(
+    page.getByText('A duplicate customer has not been created.', { exact: false }),
+  ).toBeVisible();
+  expect(store.customers).toHaveLength(1);
+  await page.getByRole('button', { name: 'Open existing customer' }).click();
+  await page.getByRole('button', { name: 'Edit customer', exact: true }).click();
+  await page.getByLabel('Full name', { exact: true }).fill('Priya Updated');
+  await page.getByRole('button', { name: 'Save customer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Priya Updated', exact: true })).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete customer', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
+  expect(store.customers[0].deleted_at).toBeTruthy();
+  expect(store.measurements).toHaveLength(1);
+});
+test('measurement gallery preview and replacement precede private upload; old photos stay', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/#Customers/' + customerId);
+  await page.getByRole('button', { name: 'Add measurement photo', exact: true }).click();
+  const file = await notebookPhoto(page);
+  await page.getByLabel('Choose measurement photograph', { exact: true }).setInputFiles(file);
+  await expect(page.getByAltText('Photograph preview before upload')).toBeVisible();
+  expect(store.uploads).toHaveLength(0);
+  await page.getByLabel('Choose measurement photograph', { exact: true }).setInputFiles(file);
+  await page.getByLabel('I can read the notebook page clearly.').check();
+  await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add measurement photograph' })).toHaveCount(0);
+  expect(store.uploads).toHaveLength(1);
+  expect(store.measurements).toHaveLength(2);
+  await page.locator('.nb-photo-card').last().click();
+  await expect(
+    page.getByRole('dialog', { name: 'Measurement photograph', exact: true }),
+  ).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/measurement-.*\.jpg/);
+});
+test('order photo/canvas/notes/preview/Web-Share flow never persists temporary designs', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const c = page.getByLabel('Blank drawing canvas'),
+    box = (await c.boundingBox())!;
+  await page.mouse.move(box.x + 80, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 200, { steps: 10 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.getByRole('button', { name: 'Use this design', exact: true }).click();
+  await page
+    .getByLabel('Stitching instructions', { exact: true })
+    .fill('Keep fitting slightly loose.');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByAltText('Temporary design to share')).toBeVisible();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(page.getByText(/No WhatsApp delivery is recorded/)).toBeVisible();
+  await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
+  const shared = await page.evaluate(() => (window as any).shared);
+  expect(shared.files).toHaveLength(2);
+  expect(shared.text).toContain('Keep fitting slightly loose.');
+  expect(store.orders).toHaveLength(1);
+  expect(store.orders[0]).not.toHaveProperty('design');
+  expect(store.uploads).toHaveLength(0);
+});
+test('skip design and show separate text/attachment fallback without delivery claims', async ({
+  page,
+}) => {
+  await setup(page, { share: false });
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip design', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('cannot share these attachments together');
+  await page.getByText('If combined sharing is not supported', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Share text first', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Download attachment', exact: true }),
+  ).toBeVisible();
+});
+test('itemised billing, integer totals, actual PDF bytes and date-filtered report downloads', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.goto('/#Create%20Bill');
+  await page.getByRole('button', { name: person }).click();
+  await page.getByLabel('Amount 1 (₹)', { exact: true }).fill('500');
+  await page.getByRole('button', { name: 'Add work item', exact: true }).click();
+  await page.getByLabel('Work description 2', { exact: true }).fill('Textile work');
+  await page.getByLabel('Amount 2 (₹)', { exact: true }).fill('200');
+  await page.getByLabel('Discount (₹, optional)', { exact: true }).fill('50');
+  await page.getByLabel('Advance payment (₹, optional)', { exact: true }).fill('100');
+  await expect(page.getByLabel('Bill totals')).toContainText('₹550.00');
+  await page.getByRole('button', { name: 'Save bill & prepare PDF', exact: true }).click();
+  await expect(page.getByText('Bill saved to your shop records.', { exact: true })).toBeVisible();
+  expect(store.bills[0].balance_amount).toBe(55000);
+  const event = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF bill', exact: true }).click();
+  const bytes = await readFile((await (await event).path())!);
+  expect(bytes.subarray(0, 4).toString()).toBe('%PDF');
+  expect(bytes.length).toBeGreaterThan(10000);
+  await page.getByRole('navigation').getByRole('button', { name: 'Reports', exact: true }).click();
+  await page.getByRole('button', { name: 'Show records', exact: true }).click();
+  await expect(page.getByRole('table')).toContainText('Textile work');
+  const csvEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV report', exact: true }).click();
+  const csv = await readFile((await (await csvEvent).path())!, 'utf8');
+  expect(csv).toContain('Priya Sharma');
+  expect(csv).toContain('550.00');
+  const pdfEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'PDF report', exact: true }).click();
+  expect((await pdfEvent).suggestedFilename()).toMatch(/report.*pdf$/);
+});
+test('tablet/mobile layouts and internal navigation preserve the order draft', async ({ page }) => {
+  await setup(page);
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 393, height: 873 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const hash of ['Dashboard', 'Customers', 'New%20Order', 'Create%20Bill', 'Reports']) {
+      await page.goto('/#' + hash);
+      await expect(page.getByRole('navigation')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    }
+  }
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip design', exact: true }).click();
+  await page.getByLabel('Stitching instructions', { exact: true }).fill('Retain this draft');
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Customers', exact: true })
+    .click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'New Order', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: 'Stitching instructions', exact: true }),
+  ).toHaveValue('Retain this draft');
+});
+test('authentication gate rejects invalid credentials without a fake successful session', async ({
+  page,
+}) => {
+  await setup(page, { signedIn: false });
+  await page.goto('/');
+  await page.getByLabel('Email', { exact: true }).fill('owner@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('incorrect-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not sign in');
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+});
+
+test('failed photo upload has an honest retry state and reuses its request ID', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  const attempts: string[] = [];
+  await page.route('https://photos.test/**', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    attempts.push(route.request().url());
+    if (attempts.length === 1)
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          error: 'Photo service unavailable. Keep this screen open and retry.',
+        }),
+      });
+    return route.fallback();
+  });
+  await page.goto('/#Customers/' + customerId);
+  await page.getByRole('button', { name: 'Add measurement photo', exact: true }).click();
+  await page
+    .getByLabel('Choose measurement photograph', { exact: true })
+    .setInputFiles(await notebookPhoto(page));
+  await page.getByLabel('I can read the notebook page clearly.').check();
+  await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Photo service unavailable');
+  expect(store.measurements).toHaveLength(1);
+  await expect(page.getByLabel('Measurement date', { exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add measurement photograph' })).toHaveCount(0);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toBe(attempts[0]);
+  expect(store.measurements).toHaveLength(2);
+  expect(store.uploads).toHaveLength(1);
+});

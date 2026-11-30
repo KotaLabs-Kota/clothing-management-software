@@ -1,0 +1,197 @@
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import worker, { type Env } from '../../workers/measurements/src/index';
+const owner = '11111111-1111-4111-8111-111111111111',
+  customer = '22222222-2222-4222-8222-222222222222',
+  id = '33333333-3333-4333-8333-333333333333';
+let rows: any[],
+  objects: Map<string, Uint8Array>,
+  env: Env,
+  put: ReturnType<typeof vi.fn>,
+  fetchMock: ReturnType<typeof vi.fn>;
+const jpeg = new Uint8Array([255, 216, 255, 224, 12, 13, 14, 255, 217]);
+function request(
+  method = 'PUT',
+  data: BodyInit = jpeg as unknown as BodyInit,
+  extra: Record<string, string> = {},
+) {
+  return new Request(`https://worker.test/measurements/${id}`, {
+    method,
+    headers: {
+      Origin: 'https://shop.test',
+      Authorization: 'Bearer valid',
+      'Content-Type': 'image/jpeg',
+      'X-Photo-Metadata': encodeURIComponent(
+        JSON.stringify({
+          customer_id: customer,
+          measurement_date: '2026-11-28',
+          notes: 'Notebook page',
+        }),
+      ),
+      ...extra,
+    },
+    ...(method === 'GET' ? {} : { body: data }),
+  });
+}
+beforeEach(() => {
+  rows = [];
+  objects = new Map();
+  put = vi.fn(async (key: string, bytes: Uint8Array) => {
+    objects.set(key, bytes);
+  });
+  env = {
+    SUPABASE_URL: 'https://db.test',
+    SUPABASE_SERVICE_ROLE_KEY: 'server-only-secret',
+    ALLOWED_ORIGINS: 'https://shop.test',
+    MEASUREMENTS: {
+      put,
+      get: vi.fn(async (key: string) => (objects.has(key) ? { body: objects.get(key) } : null)),
+    } as any,
+  };
+  fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.pathname === '/auth/v1/user')
+      return new Response(JSON.stringify({ id: owner }), {
+        status: (init?.headers as any)?.Authorization === 'Bearer valid' ? 200 : 401,
+      });
+    if (url.pathname.endsWith('/customers'))
+      return Response.json(
+        url.searchParams.get('id') === `eq.${customer}` ? [{ id: customer }] : [],
+      );
+    if (url.pathname.endsWith('/measurements')) {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(init.body as string);
+        if (rows.some((r) => r.id === body.id || r.content_hash === body.content_hash))
+          return new Response('', { status: 409 });
+        rows.push(body);
+        return Response.json([body]);
+      }
+      let selected = rows.filter((r) =>
+        ['id', 'owner_id', 'customer_id', 'content_hash', 'upload_state'].every(
+          (k) => !url.searchParams.has(k) || url.searchParams.get(k) === `eq.${r[k]}`,
+        ),
+      );
+      if (init?.method === 'PATCH')
+        selected.forEach((r) => Object.assign(r, JSON.parse(init.body as string)));
+      return Response.json(selected);
+    }
+    return new Response('', { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+describe('authenticated private R2 worker', () => {
+  it('rejects invalid sessions, unknown customers and disallowed origins', async () => {
+    expect(
+      (await worker.fetch(request('PUT', jpeg as any, { Authorization: 'Bearer bad' }), env))
+        .status,
+    ).toBe(401);
+    expect(
+      (await worker.fetch(request('PUT', jpeg as any, { Origin: 'https://evil.test' }), env))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await worker.fetch(
+          request('PUT', jpeg as any, {
+            'X-Photo-Metadata': encodeURIComponent(
+              JSON.stringify({
+                customer_id: crypto.randomUUID(),
+                measurement_date: '2026-11-28',
+                notes: '',
+              }),
+            ),
+          }),
+          env,
+        )
+      ).status,
+    ).toBe(404);
+    expect(put).not.toHaveBeenCalled();
+  });
+  it('reserves metadata then writes private bytes and marks ready, never leaking secrets', async () => {
+    const response = await worker.fetch(request(), env);
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).not.toContain('server-only-secret');
+    expect(rows[0].upload_state).toBe('ready');
+    expect(put).toHaveBeenCalledOnce();
+    expect(put.mock.calls[0][0]).toBe(`${owner}/${customer}/2026-11-28/${id}.jpg`);
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+  });
+  it('makes retries and duplicate photographs idempotent', async () => {
+    await worker.fetch(request(), env);
+    await worker.fetch(request(), env);
+    expect(rows).toHaveLength(1);
+    expect(put).toHaveBeenCalledOnce();
+    const next = new Request(request().url.replace(id, crypto.randomUUID()), request());
+    expect((await worker.fetch(next, env)).status).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(put).toHaveBeenCalledOnce();
+  });
+  it('keeps failed upload reservations retryable without changing older photos', async () => {
+    put.mockRejectedValueOnce(new Error('R2 offline'));
+    expect((await worker.fetch(request(), env)).status).toBe(503);
+    expect(rows[0].upload_state).toBe('pending');
+    expect((await worker.fetch(request(), env)).status).toBe(200);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].upload_state).toBe('ready');
+  });
+  it('rejects request-id reuse with different notes or bytes', async () => {
+    await worker.fetch(request(), env);
+    expect(
+      (
+        await worker.fetch(
+          request('PUT', new Uint8Array([255, 216, 255, 10, 255, 217]) as any),
+          env,
+        )
+      ).status,
+    ).toBe(409);
+    expect(put).toHaveBeenCalledOnce();
+  });
+  it('rejects non-JPEG content, malformed dates and oversized bodies', async () => {
+    expect(
+      (await worker.fetch(request('PUT', '<svg/>', { 'Content-Type': 'image/svg+xml' }), env))
+        .status,
+    ).toBe(415);
+    expect((await worker.fetch(request('PUT', 'bad'), env)).status).toBe(415);
+    expect(
+      (
+        await worker.fetch(
+          request('PUT', jpeg as any, { 'content-length': String(9 * 1024 * 1024) }),
+          env,
+        )
+      ).status,
+    ).toBe(413);
+    expect(
+      (
+        await worker.fetch(
+          request('PUT', jpeg as any, {
+            'X-Photo-Metadata': encodeURIComponent(
+              JSON.stringify({ customer_id: customer, measurement_date: '2026-02-31', notes: '' }),
+            ),
+          }),
+          env,
+        )
+      ).status,
+    ).toBe(400);
+  });
+  it('requires authentication/ownership to deliver private bytes', async () => {
+    await worker.fetch(request(), env);
+    expect((await worker.fetch(request('GET'), env)).status).toBe(200);
+    rows[0].owner_id = crypto.randomUUID();
+    expect((await worker.fetch(request('GET'), env)).status).toBe(404);
+    expect(
+      (await worker.fetch(new Request(`https://worker.test/measurements/${id}`), env)).status,
+    ).toBe(401);
+  });
+  it('has no design storage endpoint', async () => {
+    expect(
+      (
+        await worker.fetch(
+          new Request('https://worker.test/designs/' + id, { method: 'PUT', body: jpeg as any }),
+          env,
+        )
+      ).status,
+    ).toBe(404);
+    expect(put).not.toHaveBeenCalled();
+  });
+});

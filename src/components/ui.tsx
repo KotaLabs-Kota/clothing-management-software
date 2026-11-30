@@ -23,8 +23,8 @@ export function Button({
   return (
     <button
       className={`btn btn-${variant} ${className}`}
-      disabled={loading || props.disabled}
       {...props}
+      disabled={loading || props.disabled}
     >
       {loading ? <LoaderCircle size={17} className="spin" /> : null}
       {children}
@@ -45,13 +45,15 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement;
     const root = ref.current;
     root?.focus();
     const key = (e: KeyboardEvent) => {
       if ([...document.querySelectorAll('[role="dialog"]')].at(-1) !== root) return;
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeRef.current();
       if (e.key === 'Tab') {
         const els = root?.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), select, textarea, [tabindex="0"]',
@@ -76,7 +78,7 @@ export function Modal({
       document.body.style.overflow = old;
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div
       className="modal-backdrop"

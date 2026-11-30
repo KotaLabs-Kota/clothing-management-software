@@ -6,3 +6,9 @@ public/ocr/
 *.tsbuildinfo
 test-results/
 playwright-report/
+
+# Worker secrets and build/download outputs
+.dev.vars
+.dev.vars.*
+.wrangler/
+artifacts/

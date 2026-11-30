@@ -1,86 +1,47 @@
-# KotaLabs architecture & data contract
+# Notebook architecture
 
-## Boundaries
+## Reused application
 
-```
-React + TypeScript + Tailwind / custom design system
- ├─ customer / measurement / order / tailor forms
- ├─ OCR review → explicit staff verification → new measurement
- ├─ SVG studio → in-memory design/history → local design files / temporary PNG → OS share / download
- └─ StoreProvider
-     ├─ IndexedDB structured collections + atomic outgoing queue
-     ├─ IndexedDB bills (original image Blobs; never queued)
-     └─ authenticated sync → Firestore workspaces/{workspaceId}/…
+Same React 19/TypeScript/Vite entry, reusable controls, PWA and Capacitor Android shell. `src/App.tsx` gates the five-section workspace behind Supabase Auth. No public signup or sample seed. Unconfigured builds show a setup notice and cannot save cloud data. Internal navigation keeps open order/bill drafts; reload/sign-out loses temporary work and prompts where appropriate. Old measurement/studio/settings bookmarks resolve into the simplified sections.
 
-OCR: Android Capacitor → bundled ML Kit; browser PWA → self-hosted Tesseract WASM
-Sharing: Android Capacitor Share + private cache URI; PWA → Web Share / wa.me / download
-```
+`src/notebook/` contains the domain/repository, customer/photo flows, temporary canvas, order wizard, billing, documents and reports. Removed active legacy pages/studio no longer boot or sync. `src/db.ts`, legacy models/backups/files and tests remain for data-preservation compatibility, not active storage. `legacy.ts` separately reads existing local databases without creating or mutating them. Retained Firebase/OCR dependencies support the old adapters/native shell only; the notebook does not run OCR or typed measurements.
 
-No Node server, paid OCR endpoint, AI generation, WhatsApp API, Firebase Storage, service account or admin SDK is included in the client. Vite is a development/build tool, not a production application backend. Native plugins are free/open-source dependencies; Android ML Kit model artifacts are resolved by Gradle at build time.
+## Storage boundaries
 
-## Repository map
+| Data                       | Location                              | Rules                                                                 |
+| -------------------------- | ------------------------------------- | --------------------------------------------------------------------- |
+| Owner identity/session     | Supabase Auth / SDK browser session   | Owner-managed accounts; secure device required                        |
+| Customers                  | Supabase `customers`                  | Unique owner/mobile, generated ID, timestamps, confirmed soft archive |
+| Measurement metadata       | Supabase `measurements`               | Customer/date/notes/key/hash/pending-ready, no image bytes            |
+| Measurement JPEGs          | Private R2                            | Authenticated Worker only; no public URLs                             |
+| Orders                     | Supabase `orders`                     | Pinned customer/measurement, date/instructions, idempotent RPC        |
+| Bills/items                | Supabase `bills`, `bill_items`        | Atomic validated RPC, integer paise, generated balance/number         |
+| Canvas/gallery design      | Component memory                      | No remote or local persistent storage; download/share only            |
+| Old records/bill originals | Original IndexedDB/Firebase           | Not deleted or automatically imported                                 |
+| Export/share copies        | User destination / native share cache | Outside database retention controls; protect recipients/backups       |
 
-- `src/types.ts`: canonical TypeScript contracts, phone/field validation, message formatting.
-- `src/db.ts`: IndexedDB stores, phone uniqueness index, atomic queue and incremental Firestore sync.
-- `src/store.tsx`: auth lifecycle, data cache, O(1) entity lookups, online/sync feedback.
-- `src/pages/`: the eight workspace modules.
-- `src/components/forms.tsx`: working create/edit/revision/order/share flows.
-- `src/ocr.ts`: conservative, testable labelled-bill parsing; never saves on its own.
-- `src/native.ts`: platform-gated ML Kit, Android file sharing/export and cache cleanup.
-- `src/backup.ts`: restore schema, relationship/duplicate checks, safe CSV encoding.
-- `scripts/copy-ocr.mjs`: self-hosts models/workers from pinned npm dependencies at install time.
-- `android/`: Capacitor Android project, scoped file-provider paths, backups disabled, screen-capture protection.
-- `firestore.rules`, `firestore.indexes.json`: deployable database access policy/index exclusions.
-- `tests/`, `src/*.test.ts`: browser workflows and repository/domain tests.
+Supabase RLS scopes owner reads. Column grants limit customer updates; no frontend DELETE grant. Orders, bills and photo history have no general frontend update/delete permission. Composite foreign keys prevent cross-customer/owner associations. Bill/order functions validate `auth.uid()`, ownership and idempotent payload; no image payload is accepted. Worker uses a server-only service-role secret but explicitly validates the caller with Supabase Auth and filters every database lookup by owner. R2 binding credentials stay server-side. Auth and network transport require HTTPS.
 
-## Firestore schema
+## Upload and historical preservation
 
-Records live under `workspaces/{workspaceId}`. Nesting provides a shop boundary, rather than exposing global collections to every signed-in account. The workspace parent document itself is not required.
+Browser accepts JPG/PNG/WebP up to 20 MiB and 40 megapixels, or camera capture. It renders oriented JPEG with a white background, maximum 2400px edge, varying quality toward 500 KiB without forcing an unreadable thumbnail. Some photographs remain larger; upload hard limit is 8 MiB. Owner must inspect/confirm readability. JPEG re-encoding avoids carrying original EXIF metadata. A small camera image can naturally be less than 300 KiB; quality/readability matters more than hitting a byte target.
 
-All structured entities have `id`, `createdAt` (ISO string), `updatedAt` (ISO client edit time), and `syncedAt` (Firestore **server** timestamp, assigned only on upload). Client clocks do not drive the cloud sync cursor. No physical deletion is exposed. Historical measurement documents are immutable; an edit creates a new ID.
+Upload uses explicit action, progress and a stable request ID. Worker validates JPEG boundaries, metadata, size and SHA-256; reserves a pending row, stores bytes, then marks ready. Retrying a failed confirmation uses the same row/key. Duplicate content for the same customer reuses the existing photo instead of replacing history. Same content with different notes/date does not create another entry; existing metadata wins. Existing ready objects are never overwritten by this code. Invalid JPEG interiors beyond boundary checks depend on the browser's decode/re-encode path; administrators should monitor abusive authenticated uploads/quotas.
 
-| Collection                  | Business fields                                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `customers/{id}`            | `name`, normalized 10-digit `phone`, `address`, `notes`                                                                                                 |
-| `measurements/{id}`         | `customerId`, `garmentType`, `unit: in\|cm`, `date: YYYY-MM-DD`, `fields: [{label,value,required}]`, `notes`, optional `source`, `billId`, `previousId` |
-| `orders/{id}`               | `customerId`, `measurementId`, `garmentType`, `tailorId` (or empty), `status`, `orderDate`, `deliveryDate`, `instructions`                              |
-| `tailors/{id}`              | `name`, `phone`, `specialty`                                                                                                                            |
-| `settings/business`         | `businessName`, `templates: [{garment,fields:[{label,required}]}]`                                                                                      |
-| `phones/{normalizedPhone}`  | `customerId`; exclusive transactional claim for duplicate prevention                                                                                    |
-| `members/{firebaseAuthUid}` | `active: boolean`, `role: staff\|admin`; **console/admin-managed only**                                                                                 |
+The initial workload is about 200 customers and 10–15 daily photos; list queries paginate and thumbnails fetch only when visible. Full photo bytes are used for previews, so large histories still consume bandwidth; monitor provider egress. Native/Web Share caches contain copies on the trusted device; 24-hour cleanup on startup removes temporary share/export cache only, never originals or R2 history. No automatic business-data retention policy exists.
 
-Order statuses are exactly: New, Measurements Completed, Sent to Tailor, Stitching in Progress, Ready, Delivered. An order pins a specific immutable measurement ID. Selecting a newer measurement is an explicit edit, never a silent replacement.
+## Sharing, PDF and reports
 
-### Local-only data
+Native Capacitor Share or Web Share receives actual `File`/URI attachments. User chooses any contact. Unsupported browsers expose text-first plus individual downloads/shares. No WhatsApp API, delivery tracking or tailor database. Browser speech recognition is optional and may use the browser/provider's online service; manual typing remains available.
 
-The database name includes workspace and authenticated UID. Demo data has a separate `demo` database. Object stores: the five structured collections, `queue`, `meta` (sync cursors), and `bills` (`{id, blob, createdAt}`). Original bill IDs may be referenced in measurements, but image content never enters the queue. Bill originals are saved immediately on capture, before OCR/verification; incomplete scans remain recoverable through Settings → local files. Original files are retained unchanged.
+Client PDFs render local-font Unicode text onto paginated canvas pages via jsPDF (English/Hindi fonts bundled); output text is rasterised, not a selectable accessible text PDF. Reports use explicit date semantics, formula-escaped CSV and no linked-order double counting. PDFs cap report rows at 2,000; CSV permits larger exports within repository safety limits. Backups page through all owner tables and export photos in batches of 25; they are manual snapshots, not transactional point-in-time/provider backups. Restore is an administrator-reviewed process, not an automatic UI action.
 
-Design documents and undo history live in React memory and survive navigation inside the open workspace. Refresh/closing the page discards them (a browser unload warning is requested after edits). Saved design files is explicitly downloaded/imported by the user; it is not an autosave or part of structured/bill backups. Strict schema validation rejects unknown properties, external image/markup inputs, duplicate IDs and out-of-range geometry. See `src/design/` for the typed model, vector garment templates, inspector, standalone presentation and lazy-loaded SVG-to-PNG export. A complete pointer gesture commits one history entry; cancelled gestures roll back. Inactive navigation disables studio keyboard handlers. Base-fabric colours/regions are shared across front/back; added element layers belong to one view. PNG exports and share payloads never enter Firestore or IndexedDB. Native image sharing writes an OS-private cache file and grants the receiving app access; exports use the same mechanism. Files older than 24 hours are cleaned on a subsequent launch. The receiving app controls copies it keeps.
+## Offline, privacy and release limits
 
-## Sync and failure semantics
+PWA caches the application shell/static fonts only, not Supabase or Worker responses. There is no offline cloud-write queue. Offline UI warns; failed writes must not appear successful. Memory may retain an open draft until reload; photos/orders are saved only after service confirmation. Service-worker updates prompt before reload. Do not cache API/photo responses at a CDN or add permissive CORS.
 
-1. Save the entity and its outgoing queue item in **one IndexedDB transaction**. Multi-entity OCR/restore saves use one transaction too. A unique local phone index provides an additional duplicate barrier.
-2. Render from local storage; a success toast means **saved locally**, not WhatsApp delivered or necessarily cloud-synced.
-3. Online sync runs after saves, reconnect and every minute. Upload dependencies in order: customers, tailors, measurements, orders, settings. Repeated edits coalesce by collection/ID.
-4. Cloud customer writes use a Firestore transaction claiming the normalized phone. A conflicting customer ID is rejected rather than creating a duplicate. Queue items remain until acknowledged, including on auth, quota, network and validation failures.
-5. Do not remove a queue item if a newer edit occurred during its upload.
-6. Pull each structured collection in pages of 250 ordered by `(syncedAt, document ID)`. Advance the persisted cursor only in the same transaction that applies that page. Pending local edits are not overwritten by a pull. On subsequent syncs only changes since the cursor are read.
+This is not an app-encrypted vault: Supabase sessions, device files, screenshots, exported archives and share destinations require an encrypted access-controlled device and owner policy. Legacy native screenshot protection remains, but physical behavior is not verified in this redesign. No automatic cloud backup, exact retention policy, production signing or unverified provider quota guarantee is claimed.
 
-A cold device hydrates the shop's structured dataset once, then searches locally for offline functionality. Lists are paginated (8 rows), customer pickers render at most 40 matches, sharing pickers at most 100 matches, and entity lookups use maps instead of repeated quadratic scans. A browser test exercises 20,000 customers plus 20,000 measurement records; this is a local scalability test, **not a Firestore quota/load certification**.
+## Validation
 
-### Current operational limits
-
-- This initial architecture favors the requested single trusted tablet. On multiple tablets, ordinary customer/order/settings edits use last successful cloud write wins. Immutable measurements keep history. There is no full cross-device conflict review/audit log.
-- Concurrent offline creation of the same phone on different tablets is blocked at server sync. An administrator must export pending data and resolve the conflicting IDs; the system does not silently merge potentially different people. Do not clear local data while resolving a queue error.
-- Cold-device full hydration reads every structured record. At large histories, that can exceed Spark's daily read allowance, even though subsequent incremental use is small. See setup docs for quota planning; no unlimited/free-scale claim is made. Initial sync is not a realtime server-side customer search service.
-- Membership revocation cannot retract already cached offline records. Device access controls and a managed-device policy remain essential.
-- Top-level keys, access, phone claims, relationships, status enums, lengths and list sizes are enforced in rules. Client/restore schemas additionally validate individual dynamic measurement/template values. Do not turn this trusted-staff app into a public, untrusted self-service API without extending nested-field validation and abuse controls.
-- No record deletion UI, payments/accounting, audit-log service or automatic scheduled backup is included.
-
-## Local phone edition
-
-`VITE_LOCAL_ONLY=true` and native Android platform detection disable Firebase initialization even when public Firebase values are present. A separate `local-device` store starts empty (no demo seeding); writes persist locally without a cloud-upload queue. Native mobile build/sync scripts always select this mode. This is local persistence, not a configured backend or multi-device sync. Do not clear/uninstall the app without backups. Future cloud migration must be explicit and reviewed rather than automatically uploading local records.
-
-Owner-facing backup/design files are ZIP packages containing validated records, created/opened automatically by the app. Legacy file imports remain supported. Package readers cap input and streamed expanded content to resist decompression bombs. Technical serialization is an internal detail, not a shop-owner workflow. Native export uses the OS share/save sheet; choosing a durable destination is required because temporary cache files are cleaned.
-
-Android system-bar/cutout/keyboard insets are applied natively to the content view, including fixed dialogs; phone navigation remains below the content. Test this on the target device before rollout.
+`model.test.ts` covers money/date/CSV rules; `schema.test.ts` runs the actual migration/RLS/RPC against embedded PostgreSQL; `worker.test.ts` tests authenticated media security/retry; `legacy.test.ts` checks read-only original-file recovery. Retained legacy unit tests protect existing backup/repository code. `tests/notebook.spec.ts` uses mocked Supabase/media boundaries with real browser UI, canvas, file preparation, PDF/download and responsive flows. These tests cannot establish actual provider configuration or real Android/WhatsApp behavior. See SETUP.md and PHONE_APP.md for mandatory external checks.

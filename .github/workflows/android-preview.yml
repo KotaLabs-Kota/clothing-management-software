@@ -1,4 +1,4 @@
-name: Android phone preview
+name: Android notebook preview
 
 on:
   push:
@@ -35,7 +35,11 @@ jobs:
           fi
       - run: npm ci
       - run: npm test
-      - name: Bundle the local-only phone edition
+      - name: Bundle the authenticated notebook
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_MEASUREMENTS_API_URL: ${{ vars.VITE_MEASUREMENTS_API_URL }}
         run: npm run android:sync
       - name: Build and check installable preview
         working-directory: android

@@ -1,0 +1,311 @@
+import { createClient } from '@supabase/supabase-js';
+import type { Customer, Measurement, Order, Bill, BillItem, ReportRow, Person } from './model';
+import { validateCustomer, dateToday } from './model';
+const env = import.meta.env;
+export const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY);
+export const supabase = configured
+  ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
+  : null;
+export function client() {
+  if (!supabase)
+    throw new Error(
+      'Online storage is not connected yet. Ask the shop administrator to finish setup. Nothing has been saved.',
+    );
+  return supabase;
+}
+export function checked<T>(result: {
+  data: T;
+  error: { message: string; code?: string } | null;
+}): T {
+  if (result.error) throw new Error(result.error.message);
+  return result.data;
+}
+export async function customers(search = '', page = 0, includeArchived = false) {
+  let q = client()
+    .from('customers')
+    .select('*', { count: 'exact' })
+    .order('created_at', { ascending: false });
+  if (!includeArchived) q = q.is('deleted_at', null);
+  const term = search
+    .replace(/[^\p{L}\p{N}\s+-]/gu, '')
+    .trim()
+    .slice(0, 120);
+  if (term) q = q.or(`name.ilike.%${term}%,phone.ilike.%${term}%`);
+  const r = await q.range(page * 25, page * 25 + 24);
+  checked(r);
+  return { rows: r.data as Customer[], count: r.count || 0 };
+}
+export async function getCustomer(id: string) {
+  return checked(await client().from('customers').select('*').eq('id', id).single()) as Customer;
+}
+export async function saveCustomer(
+  input: { name: string; phone: string; address: string },
+  id?: string,
+) {
+  const value = {
+    ...input,
+    ...validateCustomer(input.name, input.phone),
+    address: input.address.trim(),
+  };
+  if (value.address.length > 500) throw new Error('Address is too long.');
+  const duplicate = checked(
+    await client().from('customers').select('*').eq('phone', value.phone).maybeSingle(),
+  ) as Customer | null;
+  if (duplicate && duplicate.id !== id) {
+    if (duplicate.deleted_at)
+      throw new Error(
+        'This number belongs to an archived customer. Ask the owner to restore that customer before reusing the number.',
+      );
+    return { customer: duplicate, duplicate: true };
+  }
+  const r = id
+    ? await client().from('customers').update(value).eq('id', id).select().single()
+    : await client().from('customers').insert(value).select().single();
+  if (r.error?.code === '23505') {
+    const found = checked(
+      await client().from('customers').select('*').eq('phone', value.phone).single(),
+    ) as Customer;
+    if (found.deleted_at) throw new Error('This mobile number belongs to an archived customer.');
+    return { customer: found, duplicate: true };
+  }
+  return { customer: checked(r) as Customer, duplicate: false };
+}
+export async function archiveCustomer(id: string) {
+  checked(
+    await client()
+      .from('customers')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single(),
+  );
+}
+export async function history<T>(
+  table: 'measurements' | 'orders' | 'bills',
+  customerId: string,
+  page = 0,
+) {
+  let q = client()
+    .from(table)
+    .select(table === 'bills' ? '*,bill_items(*)' : '*')
+    .eq('customer_id', customerId)
+    .order('created_at', { ascending: false });
+  if (table === 'measurements') q = q.eq('upload_state', 'ready');
+  return checked(await q.range(page * 20, page * 20 + 19)) as T[];
+}
+export async function createOrder(
+  id: string,
+  customerId: string,
+  measurementId: string,
+  date: string,
+  instructions: string,
+) {
+  return checked(
+    await client().rpc('save_notebook_order', {
+      p_id: id,
+      p_customer: customerId,
+      p_measurement: measurementId,
+      p_date: date,
+      p_instructions: instructions.trim(),
+    }),
+  ) as Order;
+}
+export async function createBill(
+  id: string,
+  customerId: string,
+  orderId: string | null,
+  date: string,
+  items: BillItem[],
+  discount: number,
+  advance: number,
+) {
+  return checked(
+    await client().rpc('save_notebook_bill', {
+      p_id: id,
+      p_customer: customerId,
+      p_order: orderId,
+      p_date: date,
+      p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
+      p_discount: discount,
+      p_advance: advance,
+    }),
+  ) as Bill;
+}
+export async function dashboard() {
+  const [c, o, recent] = await Promise.all([
+    client().from('customers').select('id', { head: true, count: 'exact' }).is('deleted_at', null),
+    client()
+      .from('orders')
+      .select('*,customers(name,phone,customer_code)', { count: 'exact' })
+      .eq('order_date', dateToday())
+      .order('created_at', { ascending: false })
+      .limit(5),
+    customers('', 0),
+  ]);
+  checked(c);
+  checked(o);
+  return {
+    count: c.count || 0,
+    today: o.count || 0,
+    orders: o.data as (Order & { customers: Person })[],
+    recent: recent.rows.slice(0, 5),
+  };
+}
+async function all(table: string, select = '*', configure?: (q: any) => any) {
+  let rows: any[] = [];
+  for (let page = 0; ; page++) {
+    let q = client().from(table).select(select).order('id');
+    if (configure) q = configure(q);
+    const result = checked(await q.range(page * 500, page * 500 + 499)) as any[];
+    rows.push(...result);
+    if (rows.length > 10000)
+      throw new Error(
+        'Too many records in one export. Choose a shorter date range or ask for a full administrator backup.',
+      );
+    if (result.length < 500) return rows;
+  }
+}
+export async function report(start: string, end: string): Promise<ReportRow[]> {
+  if (!start || !end || start > end) throw new Error('Choose a valid start and end date.');
+  const [bills, orders, newCustomers] = await Promise.all([
+    all(
+      'bills',
+      '*,customers(name,phone,customer_code),orders(order_date),bill_items(description)',
+      (q) => q.gte('bill_date', start).lte('bill_date', end),
+    ),
+    all('orders', '*,customers(name,phone,customer_code)', (q) =>
+      q.gte('order_date', start).lte('order_date', end),
+    ),
+    all('customers', '*', (q) =>
+      q
+        .gte('created_at', new Date(start + 'T00:00:00').toISOString())
+        .lte('created_at', new Date(end + 'T23:59:59.999').toISOString()),
+    ),
+  ]);
+  const base = (c: Person) => ({
+    customer: c.name,
+    mobile: c.phone,
+    customer_code: c.customer_code,
+  });
+  const billed = new Set(bills.map((b) => b.order_id)),
+    active = new Set([...bills, ...orders].map((r) => r.customer_id));
+  return [
+    ...bills.map((b) => ({
+      ...base(b.customers),
+      activity_date: b.bill_date,
+      order_date: b.orders?.order_date || '',
+      bill_number: b.bill_number,
+      description: b.bill_items.map((i: { description: string }) => i.description).join('; '),
+      total: b.total_amount,
+      advance: b.advance_amount,
+      balance: b.balance_amount,
+      kind: 'Bill' as const,
+    })),
+    ...orders
+      .filter((o) => !billed.has(o.id))
+      .map((o) => ({
+        ...base(o.customers),
+        activity_date: o.order_date,
+        order_date: o.order_date,
+        bill_number: '',
+        description: o.instructions,
+        total: 0,
+        advance: 0,
+        balance: 0,
+        kind: 'Order' as const,
+      })),
+    ...newCustomers
+      .filter((c) => !active.has(c.id))
+      .map((c) => ({
+        ...base(c),
+        activity_date: c.created_at.slice(0, 10),
+        order_date: '',
+        bill_number: '',
+        description: 'Customer added',
+        total: 0,
+        advance: 0,
+        balance: 0,
+        kind: 'Customer' as const,
+      })),
+  ].sort((a, b) => a.activity_date.localeCompare(b.activity_date));
+}
+export async function backupRecords() {
+  const tables = ['customers', 'measurements', 'orders', 'bills', 'bill_items'];
+  const values = await Promise.all(tables.map((t) => all(t)));
+  return {
+    app: 'kotalabs-notebook',
+    version: 1,
+    exported_at: new Date().toISOString(),
+    data: Object.fromEntries(tables.map((t, i) => [t, values[i]])),
+  };
+}
+export async function photoBatch(page: number) {
+  return checked(
+    await client()
+      .from('measurements')
+      .select('*')
+      .eq('upload_state', 'ready')
+      .order('created_at')
+      .range(page * 25, page * 25 + 24),
+  ) as Measurement[];
+}
+export async function authToken() {
+  const { data, error } = await client().auth.getSession();
+  if (error || !data.session) throw new Error('Please sign in again.');
+  return data.session.access_token;
+}
+export const photoServiceReady = Boolean(env.VITE_MEASUREMENTS_API_URL);
+export async function photoBlob(id: string) {
+  if (!photoServiceReady) throw new Error('Private photo storage is not connected yet.');
+  const r = await fetch(`${env.VITE_MEASUREMENTS_API_URL}/measurements/${id}`, {
+    headers: { Authorization: `Bearer ${await authToken()}` },
+    cache: 'no-store',
+  });
+  if (!r.ok)
+    throw new Error(
+      r.status === 401
+        ? 'Please sign in again.'
+        : 'Could not open the measurement photograph. Please retry.',
+    );
+  return r.blob();
+}
+export async function uploadPhoto(
+  id: string,
+  blob: Blob,
+  metadata: { customer_id: string; measurement_date: string; notes: string },
+  onProgress: (p: number) => void,
+): Promise<Measurement> {
+  if (!photoServiceReady)
+    throw new Error('Private photo storage is not connected yet. Nothing has been uploaded.');
+  const token = await authToken();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `${env.VITE_MEASUREMENTS_API_URL}/measurements/${id}`);
+    xhr.timeout = 120000;
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Content-Type', 'image/jpeg');
+    xhr.setRequestHeader('X-Photo-Metadata', encodeURIComponent(JSON.stringify(metadata)));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.min(95, Math.round((e.loaded / e.total) * 95)));
+    };
+    xhr.onerror = () =>
+      reject(
+        new Error(
+          'Connection lost. Keep this screen open and retry; the same photograph will not be saved twice.',
+        ),
+      );
+    xhr.ontimeout = () => reject(new Error('Upload timed out. Please retry.'));
+    xhr.onload = () => {
+      try {
+        const value = JSON.parse(xhr.responseText);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress(100);
+          resolve(value);
+        } else reject(new Error(value.error || 'Upload failed. Please retry.'));
+      } catch {
+        reject(new Error('The photo service returned an unexpected response. Please retry.'));
+      }
+    };
+    xhr.send(blob);
+  });
+}
