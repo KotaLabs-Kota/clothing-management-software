@@ -88,6 +88,8 @@ export default {
           'Access-Control-Max-Age': '600',
         },
       });
+    if (request.method === 'GET' && new URL(request.url).pathname === '/control-version')
+      return json({ protocol: 'notebook-control-v1' });
     try {
       const match = new URL(request.url).pathname.match(/^\/measurements\/([a-f0-9-]+)$/i);
       if (!match || !uuid.test(match[1])) throw new Problem(404, 'Photograph not found.');
@@ -99,6 +101,31 @@ export default {
       if (!auth.ok) throw new Problem(401, 'Your session expired. Please sign in again.');
       const user = (await auth.json()) as { id: string };
       if (!uuid.test(user.id)) throw new Problem(401, 'Please sign in.');
+      if (!['GET', 'PUT'].includes(request.method)) throw new Problem(405, 'Method not allowed.');
+      // Use the END USER token for this security-definer RPC. A service-role JWT
+      // here would bypass the intended identity checks. Never cache this decision.
+      const permission = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/notebook_media_access`, {
+        method: 'POST',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_photo: request.method === 'GET' ? match[1] : null }),
+      });
+      if (!permission.ok) {
+        if (permission.status === 400 || permission.status === 403)
+          throw new Problem(
+            403,
+            'Photo access is paused or not permitted. Contact the administrator.',
+          );
+        throw new Error('Photo access check unavailable');
+      }
+      const access = (await permission.json()) as { owner_id: string; image_key?: string } | null;
+      if (!access) throw new Problem(404, 'Photograph not found.');
+      if (!uuid.test(access.owner_id)) throw new Error('Invalid access result');
+      if (request.method === 'PUT' && access.owner_id !== user.id)
+        throw new Problem(403, 'Access denied.');
       async function rest(
         table: string,
         query: Record<string, string>,
@@ -122,17 +149,9 @@ export default {
       }
       const id = match[1];
       if (request.method === 'GET') {
-        const r = await rest('measurements', {
-          id: `eq.${id}`,
-          owner_id: `eq.${user.id}`,
-          upload_state: 'eq.ready',
-          select: 'image_key',
-        });
-        if (!r.ok) throw new Error('Database unavailable');
-        const rows = (await r.json()) as { image_key: string }[];
-        if (!rows[0]) throw new Problem(404, 'Photograph not found.');
-        if (!rows[0].image_key.startsWith(user.id + '/')) throw new Problem(403, 'Access denied.');
-        const object = await env.MEASUREMENTS.get(rows[0].image_key);
+        if (!access.image_key?.startsWith(access.owner_id + '/'))
+          throw new Problem(403, 'Access denied.');
+        const object = await env.MEASUREMENTS.get(access.image_key);
         if (!object)
           throw new Problem(
             404,

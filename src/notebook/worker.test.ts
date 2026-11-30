@@ -53,6 +53,14 @@ beforeEach(() => {
       return new Response(JSON.stringify({ id: owner }), {
         status: (init?.headers as any)?.Authorization === 'Bearer valid' ? 200 : 401,
       });
+    if (url.pathname.endsWith('/rpc/notebook_media_access')) {
+      const photo = JSON.parse(init?.body as string).p_photo;
+      if (!photo) return Response.json({ owner_id: owner });
+      const row = rows.find(
+        (r) => r.id === photo && r.owner_id === owner && r.upload_state === 'ready',
+      );
+      return Response.json(row ? { owner_id: row.owner_id, image_key: row.image_key } : null);
+    }
     if (url.pathname.endsWith('/customers'))
       return Response.json(
         url.searchParams.get('id') === `eq.${customer}` ? [{ id: customer }] : [],
@@ -105,6 +113,55 @@ describe('authenticated private R2 worker', () => {
         )
       ).status,
     ).toBe(404);
+    expect(put).not.toHaveBeenCalled();
+  });
+  it('denies paused media before touching R2 and uses the user token for the check', async () => {
+    const original = fetchMock.getMockImplementation()! as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.includes('/rpc/notebook_media_access')) {
+        expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer valid');
+        return Response.json({ message: 'Shop access is paused' }, { status: 400 });
+      }
+      return original(input, init);
+    });
+    for (const method of ['GET', 'PUT']) {
+      const result = await worker.fetch(request(method), env);
+      expect(result.status).toBe(403);
+    }
+    expect(put).not.toHaveBeenCalled();
+    expect(env.MEASUREMENTS.get).not.toHaveBeenCalled();
+  });
+  it('allows only RPC-authorised admin photo reads, not arbitrary owner prefixes', async () => {
+    const otherOwner = crypto.randomUUID();
+    const key = `${otherOwner}/${customer}/2026-11-28/${id}.jpg`;
+    objects.set(key, jpeg);
+    const original = fetchMock.getMockImplementation()! as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.includes('/rpc/notebook_media_access'))
+        return Response.json({ owner_id: otherOwner, image_key: key });
+      return original(input, init);
+    });
+    expect((await worker.fetch(request('GET'), env)).status).toBe(200);
+    expect((await worker.fetch(request(), env)).status).toBe(403);
+    expect(put).not.toHaveBeenCalled();
+  });
+  it('fails closed when the access RPC is missing or unavailable', async () => {
+    const original = fetchMock.getMockImplementation()! as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) =>
+      input.includes('/rpc/notebook_media_access')
+        ? Response.json({}, { status: 404 })
+        : original(input, init),
+    );
+    expect((await worker.fetch(request(), env)).status).toBe(503);
     expect(put).not.toHaveBeenCalled();
   });
   it('fails closed with a useful error when dashboard bindings or secrets are missing', async () => {

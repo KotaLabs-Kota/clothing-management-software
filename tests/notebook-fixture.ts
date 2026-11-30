@@ -2,7 +2,10 @@ import type { Page } from '@playwright/test';
 export const owner = '11111111-1111-4111-8111-111111111111',
   customerId = '22222222-2222-4222-8222-222222222222',
   photoId = '33333333-3333-4333-8333-333333333333';
-export async function setup(page: Page, { signedIn = true, share = true } = {}) {
+export async function setup(
+  page: Page,
+  { signedIn = true, share = true, admin = false, paused = false, mediaVerified = true } = {},
+) {
   const date = new Date().toLocaleDateString('en-CA'),
     stamp = new Date().toISOString();
   const customer = {
@@ -33,6 +36,8 @@ export async function setup(page: Page, { signedIn = true, share = true } = {}) 
     bills: [],
     bill_items: [],
     uploads: [],
+    access: [{ is_admin: admin, paused, media_verified: mediaVerified, changed_at: stamp }],
+    audit: [],
   };
   await page.addInitScript(
     ({ signedIn, share, owner }) => {
@@ -115,6 +120,38 @@ export async function setup(page: Page, { signedIn = true, share = true } = {}) 
       return;
     }
     const body = req.postDataJSON() as any;
+    if (path === 'notebook_access') {
+      await send(store.access[0]);
+      return;
+    }
+    if (path.startsWith('notebook_admin_')) {
+      if (!store.access[0].is_admin) {
+        await send({ message: 'Administrator access required' }, 403);
+        return;
+      }
+      if (path === 'notebook_admin_pause') {
+        store.access[0].paused = body.p_paused;
+        store.audit.unshift({
+          id: store.audit.length + 1,
+          action: body.p_paused ? 'pause' : 'resume',
+          reason: body.p_reason,
+        });
+        await send(store.access[0]);
+        return;
+      }
+      if (path === 'notebook_admin_audit') {
+        await send(store.audit.slice(body.p_page * 25, body.p_page * 25 + 25));
+        return;
+      }
+      if (path === 'notebook_admin_records') {
+        const rows = store[body.p_table] || [];
+        await send({
+          rows: rows.slice(body.p_page * 25, body.p_page * 25 + 25),
+          count: rows.length,
+        });
+        return;
+      }
+    }
     if (path === 'save_notebook_order') {
       let row = store.orders.find((o) => o.id === body.p_id);
       if (!row) {

@@ -23,6 +23,7 @@ import type { Customer } from './notebook/model';
 import NewOrder from './notebook/NewOrder';
 import Billing from './notebook/Billing';
 import Reports from './notebook/Reports';
+import { AccessBoundary, privateAdminRoute } from './notebook/Admin';
 const navigation = [
   { name: 'Dashboard', icon: BookOpen },
   { name: 'Customers', icon: Users },
@@ -92,7 +93,13 @@ export default function App() {
       </div>
     );
   if (api.configured && !session) return <Login error={authError} />;
-  return <Workspace key={session?.user.id || 'setup'} signedIn={Boolean(session)} />;
+  if (session)
+    return (
+      <AccessBoundary key={session.user.id}>
+        <Workspace signedIn />
+      </AccessBoundary>
+    );
+  return <Workspace key="setup" signedIn={false} />;
 }
 function Login({ error: initial }: { error: string }) {
   const [email, setEmail] = useState(''),
@@ -122,11 +129,18 @@ function Login({ error: initial }: { error: string }) {
         <span className="nb-login-mark">
           <Scissors size={30} />
         </span>
-        <span className="nb-eyebrow">YOUR EVERYDAY TAILORING COMPANION</span>
+        <span className="nb-eyebrow">
+          {privateAdminRoute() ? 'RESTRICTED ACCESS' : 'YOUR EVERYDAY TAILORING COMPANION'}
+        </span>
         <h1>
-          Welcome to KotaLabs<span className="nb-brand-dot">.</span>
+          {privateAdminRoute() ? 'Administrator sign-in' : 'Welcome to KotaLabs'}
+          <span className="nb-brand-dot">.</span>
         </h1>
-        <p>Good to see you. Sign in to open your shop notebook.</p>
+        <p>
+          {privateAdminRoute()
+            ? 'Sign in with your provisioned administrator account.'
+            : 'Good to see you. Sign in to open your shop notebook.'}
+        </p>
         <ErrorBox error={error} />
         <Field label="Email">
           <input
