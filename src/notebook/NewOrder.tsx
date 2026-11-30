@@ -6,7 +6,7 @@ import type { Customer, Measurement, Order } from './model';
 import { dateToday, orderText } from './model';
 import * as api from './repository';
 import { PhotoCard, PhotoCapture, PhotoView, useBlobURL } from './Photos';
-import Canvas from './Canvas';
+import Designs, { DesignPreview } from './Designs';
 import { SharePanel } from './Documents';
 function Instructions({ value, onChange }: { value: string; onChange: (s: string) => void }) {
   const [listening, setListening] = useState(false),
@@ -118,7 +118,8 @@ export default function NewOrder({
     [measurement, setMeasurement] = useState<Measurement>(),
     [view, setView] = useState<Measurement>(),
     [capture, setCapture] = useState(false),
-    [design, setDesign] = useState<Blob>(),
+    [designs, setDesigns] = useState<File[]>([]),
+    [designBusy, setDesignBusy] = useState(false),
     [date, setDate] = useState(dateToday()),
     [notes, setNotes] = useState(''),
     [busy, setBusy] = useState(false),
@@ -126,8 +127,7 @@ export default function NewOrder({
     [files, setFiles] = useState<File[]>([]),
     [preparing, setPreparing] = useState(false),
     [saved, setSaved] = useState<Order>();
-  const request = useRef(crypto.randomUUID()),
-    designURL = useBlobURL(design);
+  const request = useRef(crypto.randomUUID());
   useEffect(() => {
     if (!customer) return;
     let live = true;
@@ -167,7 +167,7 @@ export default function NewOrder({
             new File([blob], `measurement-${measurement.measurement_date}.jpg`, {
               type: 'image/jpeg',
             }),
-            ...(design ? [new File([design], 'design.png', { type: 'image/png' })] : []),
+            ...designs,
           ]);
       })
       .catch((e) => {
@@ -179,7 +179,7 @@ export default function NewOrder({
     return () => {
       live = false;
     };
-  }, [step, measurement?.id, design]);
+  }, [step, measurement?.id, designs]);
   useEffect(() => {
     if (!customer || saved) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -230,7 +230,7 @@ export default function NewOrder({
               onPick={(c) => {
                 if (c.id !== customer?.id) {
                   setCustomer(c);
-                  setDesign(undefined);
+                  setDesigns([]);
                 }
                 setStep(2);
               }}
@@ -299,32 +299,15 @@ export default function NewOrder({
         )}
         <div hidden={step !== 3}>
           <h2>Design (optional)</h2>
-          <p>
-            Draw on a blank page or add a temporary gallery photograph. Skip if no design is needed.
-          </p>
-          <Canvas
+          <Designs
+            key={customer?.id}
             active={active && step === 3}
-            onUse={(blob) => {
-              setDesign(blob);
-              setStep(4);
-            }}
+            files={designs}
+            onChange={setDesigns}
+            onBusy={setDesignBusy}
           />
-          {designURL && (
-            <div className="nb-actions">
-              <img className="nb-design-small" src={designURL} alt="Selected temporary design" />
-              <Button variant="secondary" onClick={() => setDesign(undefined)}>
-                Remove selected design
-              </Button>
-            </div>
-          )}
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setDesign(undefined);
-              setStep(4);
-            }}
-          >
-            Skip design
+          <Button disabled={designBusy} onClick={() => setStep(4)}>
+            {designs.length ? 'Continue with designs' : 'Skip design'}
           </Button>
         </div>
         {step === 4 && (
@@ -354,7 +337,13 @@ export default function NewOrder({
                 View measurement photograph · {measurement.measurement_date}
               </button>
               {files[0] && <AttachmentPreview file={files[0]} />}
-              {designURL && <img src={designURL} alt="Temporary design to share" />}
+              {designs.map((file, i) => (
+                <DesignPreview
+                  key={file.name}
+                  file={file}
+                  alt={`Temporary design to share ${i + 1}`}
+                />
+              ))}
             </div>
             <h3>Instructions</h3>
             <p className="nb-prewrap">
@@ -363,7 +352,7 @@ export default function NewOrder({
             {!saved ? (
               <>
                 <p>
-                  Save the order record before opening WhatsApp. The temporary design will not be
+                  Save the order record before opening WhatsApp. Temporary designs will not be
                   stored.
                 </p>
                 <Button
@@ -410,7 +399,11 @@ export default function NewOrder({
         {!saved && (
           <div className="nb-wizard-actions">
             {step > 1 && (
-              <Button variant="secondary" disabled={busy} onClick={() => setStep((s) => s - 1)}>
+              <Button
+                variant="secondary"
+                disabled={busy || designBusy}
+                onClick={() => setStep((s) => s - 1)}
+              >
                 <ArrowLeft size={20} />
                 Back
               </Button>

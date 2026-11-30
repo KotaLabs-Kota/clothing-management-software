@@ -75,11 +75,12 @@ test('order photo/canvas/notes/preview/Web-Share flow never persists temporary d
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await page.getByRole('button', { name: 'Use this design', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
   await page
     .getByLabel('Stitching instructions', { exact: true })
     .fill('Keep fitting slightly loose.');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(page.getByAltText('Temporary design to share')).toBeVisible();
+  await expect(page.getByAltText('Temporary design to share 1')).toBeVisible();
   await page.getByRole('button', { name: 'Save order', exact: true }).click();
   await expect(page.getByText(/No WhatsApp delivery is recorded/)).toBeVisible();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
@@ -253,4 +254,53 @@ test('friendly workspace keeps labelled colourful actions and usable targets at 
       await page.screenshot({ path: `artifacts/notebook-friendly-${width}.png`, fullPage: true });
     }
   }
+});
+
+test('multiple gallery designs and repeated camera captures append, remove and share without upload', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#New%20Order');
+  await page.getByRole('button', { name: person }).click();
+  await page.locator('.nb-photo-card').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const photo = await notebookPhoto(page);
+  const gallery = page.getByLabel('Choose temporary design images', { exact: true });
+  const camera = page.getByLabel('Take temporary design photo', { exact: true });
+  await expect(gallery).toHaveAttribute('multiple', '');
+  await expect(camera).toHaveAttribute('capture', 'environment');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Choose design images', exact: true }).click();
+  await (await chooser).setFiles([photo, { ...photo, name: 'design-two.jpg' }]);
+  await expect(page.getByText('2 design images selected', { exact: true })).toBeVisible();
+  for (let i = 0; i < 2; i++) {
+    const capture = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Take design photo', exact: true }).click();
+    await (await capture).setFiles(photo);
+    await expect(page.getByText(`${3 + i} design images selected`, { exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Remove design 2', exact: true }).click();
+  await expect(page.getByAltText(/Selected temporary design/)).toHaveCount(3);
+  await gallery.setInputFiles([
+    { name: 'bad.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not an image') },
+    photo,
+  ]);
+  await expect(page.getByText(/bad.jpg: This photograph could not be opened/)).toBeVisible();
+  await expect(page.getByText('4 design images selected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByAltText(/Selected temporary design/)).toHaveCount(4);
+  await page.getByRole('button', { name: 'Continue with designs', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByAltText(/Temporary design to share/)).toHaveCount(4);
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
+  const shared = await page.evaluate(() => (window as any).shared);
+  expect(shared.files).toHaveLength(5);
+  expect(new Set(shared.files.map((f: { name: string }) => f.name)).size).toBe(5);
+  expect(shared.files.slice(1).every((f: { type: string }) => f.type === 'image/jpeg')).toBe(true);
+  expect(store.uploads).toHaveLength(0);
+  expect(store.orders).toHaveLength(1);
+  expect(store.orders[0]).not.toHaveProperty('design');
 });
