@@ -7,13 +7,13 @@ This replaces the old Firebase/local-only setup **for the active notebook UI**. 
 1. Keep the current app installed, its original domain/browser profile and its IndexedDB data. Do not clear storage, uninstall, reset databases or delete Firebase data. Take the old app's existing backups before upgrading.
 2. Export the live Firebase collections/auth/workspace mapping through the existing authorised administrator tooling. Preserve original bill-image files on every device: Firestore never contained those local binaries.
 3. The new **Reports → Recover older on-device records** action can export existing `kotalabs-*` IndexedDB databases at the same origin in read-only mode, including archived records, queues and original bill-image blobs. It never calls the old demo initializer. It cannot see another origin, browser profile, Android app storage or cloud Firestore. The owner chooses and confirms the authorised database. A 100 MiB original-file safety limit requires administrator batch recovery for larger databases. The original app's old backup remains essential.
-4. Inspect the real Supabase project, `public` tables/functions/sequences/policies and Auth users. This could not be done in this session because access was unavailable. Save a database backup first. Resolve any name conflict by reviewing a new migration; do not drop existing tables to make this migration work.
+4. Inspect the real Supabase project, `public` tables/functions/sequences/policies and Auth users. The authorised project was subsequently inspected before migration: it had no public tables or sequences and no existing migrations. For any different project, repeat this review before applying SQL. Save a database backup first. Resolve any name conflict by reviewing a new migration; do not drop existing tables to make this migration work.
 5. Reconcile customer counts, unique mobile numbers, typed historical measurements, orders, bill originals and timestamps. Old typed measurements do **not** become notebook photos automatically. Do not fabricate images or throw away these records. Keep the legacy archive readable with the previous app/administrator tools until a reviewed mapping/import and reconciliation are approved. No automatic import or restore is provided.
 
 ## 2. Supabase
 
 1. Use the intended production project, enable email/password Auth, disable public signup in the project (not merely the UI), and provision the owner's account securely. Password reset/account recovery currently uses the administrator's Supabase tools. Never share credentials in chat.
-2. After schema review, apply **once** `supabase/migrations/202611280001_notebook.sql` using the Supabase SQL editor/CLI. It is a transaction with additive tables, indexes, RLS, grants and atomic bill/order functions. Name conflicts fail instead of silently changing another schema. It does not touch Firebase/IndexedDB. Snapshot rollback plan: roll back the deployment and retain newly captured cloud records; do not drop tables containing new data.
+2. **Already applied to project `hlesckaokwqsotbflrfr` as migration `20261130122255` (`notebook_initial_schema`); do not run it again there.** For a different reviewed project, apply **once** `supabase/migrations/20261130122255_notebook_initial_schema.sql` using the Supabase SQL editor/CLI. It is a transaction with additive tables, indexes, RLS, grants and atomic bill/order functions. Name conflicts fail instead of silently changing another schema. It does not touch Firebase/IndexedDB. Snapshot rollback plan: roll back the deployment and retain newly captured cloud records; do not drop tables containing new data.
 3. Verify owner A cannot read or mutate owner B's records using real authenticated requests. Anon must not read tables or call saving RPCs. Check the bill RPC rejects mismatched order/customer, invalid totals/items and duplicate-request payload changes.
 4. Use the public project URL and **anon** key for frontend configuration. The Worker alone gets the service-role secret; never a `VITE_` variable or git-tracked value. This implementation expects a legacy JWT-style public anon key for the REST `apikey` header.
 
@@ -48,7 +48,7 @@ Public build-time variables in Vercel:
 
 Framework Vite; install `npm ci`, build `npm run build`, output `dist`. Set variables separately for approved preview/production environments and redeploy after changing them. Remove obsolete Firebase/local-only variables from the new active build only after backups; do not delete the old cloud project. `vercel.json` retains routing/security headers and permits same-origin camera/microphone. Worker CORS must explicitly allow the actual Vercel origin. Secrets must never appear in source maps, frontend assets or browser requests.
 
-The session's Vercel project listing was denied, Supabase was disconnected and Cloudflare connector unsupported. No SQL was applied, Worker deployed, live environment checked or production release verified here. Use authorised provider access, not credentials in chat.
+Supabase access is now available: the initial migration was applied to `clothing-management-software` (`hlesckaokwqsotbflrfr`, Singapore). Live catalog checks confirmed all five tables, RLS and owner predicates, denied anonymous reads/RPC execution, restricted client deletion and limited photo-Worker permissions. All five tables contain zero rows; no sample records or Auth users were added. This is not an authenticated two-owner or end-to-end network test. Vercel project access previously returned denied and Cloudflare connector is unsupported. No Worker deployment, frontend environment connection or production promotion has been performed. Use authorised provider access, not credentials in chat.
 
 ## 5. Owner operation and backups
 
@@ -61,7 +61,8 @@ The session's Vercel project listing was denied, Supabase was disconnected and C
 ## 6. Required release acceptance
 
 - [ ] Backups of every older device and cloud data verified; migration mapping signed off.
-- [ ] Real schema inspected and migration applied safely; two-owner/anon RLS checks pass.
+- [x] Authorised project schema inspected; initial migration applied and live catalog access rules verified.
+- [ ] Real authenticated two-owner/anon API tests pass.
 - [ ] Owner sign-in/out/recovery and expired session tested in real environment.
 - [ ] Private bucket/Worker/auth/CORS verified; image is unreadable without authentication.
 - [ ] Capture, gallery, replace preview, readable compression, retry without duplicate, old-photo fullscreen/download verified.

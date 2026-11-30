@@ -55,7 +55,15 @@ create policy owner_measurements on public.measurements for select to authentica
 create policy owner_orders on public.orders for select to authenticated using(owner_id=(select auth.uid()));
 create policy owner_bills on public.bills for select to authenticated using(owner_id=(select auth.uid()));
 create policy owner_bill_items on public.bill_items for select to authenticated using(owner_id=(select auth.uid()));
-revoke all on public.customers,public.measurements,public.orders,public.bills,public.bill_items from anon,authenticated;
+-- Explicit grants work even when automatic API grants are disabled in Supabase.
+-- The photo Worker uses service_role (BYPASSRLS), so restrict its table capabilities here
+-- as well as checking authenticated owner/customer IDs in the Worker itself.
+grant usage on schema public to authenticated,service_role;
+revoke all on public.customers,public.measurements,public.orders,public.bills,public.bill_items from public,anon,authenticated,service_role;
+grant select on public.customers,public.measurements to service_role;
+grant insert on public.measurements to service_role;
+grant update(upload_state) on public.measurements to service_role;
+revoke all on sequence public.notebook_customer_code,public.notebook_order_number,public.notebook_bill_number from public,anon,authenticated,service_role;
 grant select on public.customers,public.measurements,public.orders,public.bills,public.bill_items to authenticated;
 grant insert(name,phone,address) on public.customers to authenticated;grant update(name,phone,address,deleted_at) on public.customers to authenticated;
 grant usage on sequence public.notebook_customer_code to authenticated;

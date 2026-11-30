@@ -15,9 +15,11 @@ async function actor(uid: string) {
 }
 beforeAll(async () => {
   await db.exec(
-    `create schema auth;create role authenticated;create role anon;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth,public to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;insert into auth.users values('${A}'),('${B}');`,
+    `create schema auth;create role authenticated;create role anon;create role service_role bypassrls;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth,public to authenticated,anon;grant execute on function auth.uid() to authenticated,anon;insert into auth.users values('${A}'),('${B}');`,
   );
-  await db.exec(readFileSync('supabase/migrations/202611280001_notebook.sql', 'utf8'));
+  await db.exec(
+    readFileSync('supabase/migrations/20261130122255_notebook_initial_schema.sql', 'utf8'),
+  );
   await actor(A);
   customer = (
     await db.query<{ id: string }>(
@@ -130,6 +132,26 @@ describe('real PostgreSQL migration and owner policies', () => {
         0,
       ]),
     ).rejects.toThrow();
+  });
+  it('grants only the required photo Worker access even with automatic API grants disabled', async () => {
+    await db.exec('reset role;set role service_role');
+    expect((await db.query('select * from measurements')).rows).toHaveLength(1);
+    await db.query("update measurements set upload_state='ready' where id=$1", [M]);
+    await expect(db.query("update measurements set notes='overwrite'")).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(db.query('delete from measurements')).rejects.toThrow(/permission denied/);
+    await expect(db.query('select * from bills')).rejects.toThrow(/permission denied/);
+    await expect(db.query("update customers set name='overwrite'")).rejects.toThrow(
+      /permission denied/,
+    );
+    const privileges = (
+      await db.query<{ can_insert: boolean; can_use_sequence: boolean }>(
+        `select has_table_privilege('service_role','public.measurements','INSERT') as can_insert,
+       has_sequence_privilege('anon','public.notebook_customer_code','USAGE') as can_use_sequence`,
+      )
+    ).rows[0];
+    expect(privileges).toEqual({ can_insert: true, can_use_sequence: false });
   });
   it('retains history when a customer is explicitly archived', async () => {
     await actor(A);
