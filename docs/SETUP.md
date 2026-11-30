@@ -19,7 +19,7 @@ This replaces the old Firebase/local-only setup **for the active notebook UI**. 
 
 ## 3. Private Cloudflare R2 + Worker
 
-No separate Node server is needed. The Worker is the authenticated media boundary.
+No separate Node server is needed. The Worker is the authenticated media boundary. For the already-created dashboard Worker/bucket, follow [the step-by-step dashboard handover](CLOUDFLARE_DASHBOARD.md); `npm run worker:bundle` prepares the no-credentials JavaScript file without deploying anything.
 
 1. Create a private R2 bucket. Disable `r2.dev` public access and any public custom domain. Do not add browser R2 credentials or public object links.
 2. Configure the bucket binding and non-secret variables in `workers/measurements/wrangler.toml`: `MEASUREMENTS`, `SUPABASE_URL`, and `ALLOWED_ORIGINS` (comma-separated exact origins). Include the actual production origin, approved preview origins individually, and `https://localhost` only if shipping the Capacitor app. Do not use a wildcard allowlist.

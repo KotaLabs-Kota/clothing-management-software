@@ -107,6 +107,64 @@ describe('authenticated private R2 worker', () => {
     ).toBe(404);
     expect(put).not.toHaveBeenCalled();
   });
+  it('fails closed with a useful error when dashboard bindings or secrets are missing', async () => {
+    for (const key of [
+      'ALLOWED_ORIGINS',
+      'SUPABASE_URL',
+      'SUPABASE_SERVICE_ROLE_KEY',
+      'MEASUREMENTS',
+    ] as const) {
+      const response = await worker.fetch(request(), {
+        ...env,
+        [key]: undefined,
+      } as unknown as Env);
+      expect(response.status).toBe(503);
+      expect(await response.text()).toContain('setup is incomplete');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+  it('never lets extra metadata override service-role ownership, IDs or object state', async () => {
+    const response = await worker.fetch(
+      request('PUT', jpeg as any, {
+        'X-Photo-Metadata': encodeURIComponent(
+          JSON.stringify({
+            customer_id: customer,
+            measurement_date: '2026-11-28',
+            notes: 'Notebook page',
+            owner_id: crypto.randomUUID(),
+            id: crypto.randomUUID(),
+            created_at: '2000-01-01T00:00:00Z',
+            upload_state: 'ready',
+            image_key: 'someone-else/photo.jpg',
+            design: 'must-not-persist',
+          }),
+        ),
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(rows[0]).toMatchObject({
+      owner_id: owner,
+      id,
+      image_key: `${owner}/${customer}/2026-11-28/${id}.jpg`,
+    });
+    expect(rows[0]).not.toHaveProperty('created_at');
+    expect(rows[0]).not.toHaveProperty('design');
+    expect(put).toHaveBeenCalledOnce();
+  });
+  it('rejects null and non-object metadata instead of returning an internal error', async () => {
+    for (const input of [null, [], 12, 'text']) {
+      const response = await worker.fetch(
+        request('PUT', jpeg as any, {
+          'X-Photo-Metadata': encodeURIComponent(JSON.stringify(input)),
+        }),
+        env,
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(put).not.toHaveBeenCalled();
+  });
   it('reserves metadata then writes private bytes and marks ready, never leaking secrets', async () => {
     const response = await worker.fetch(request(), env);
     expect(response.status).toBe(200);

@@ -1,5 +1,5 @@
 name = "kotalabs-private-measurements"
-main = "src/index.ts"
+main = "src/entry.ts"
 compatibility_date = "2026-11-28"
 workers_dev = true
 

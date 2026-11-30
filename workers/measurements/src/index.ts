@@ -42,6 +42,27 @@ export async function limitedBody(request: Request) {
 }
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (
+      !env.ALLOWED_ORIGINS?.trim() ||
+      !env.SUPABASE_URL?.trim() ||
+      !env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+      !env.MEASUREMENTS
+    ) {
+      return new Response(
+        JSON.stringify({
+          error:
+            'Private photo storage setup is incomplete. Ask the administrator to check the bucket binding and Worker settings.',
+        }),
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        },
+      );
+    }
     const origin = request.headers.get('Origin'),
       allowed = env.ALLOWED_ORIGINS.split(',').map((s) => s.trim());
     const headers: Record<string, string> = {
@@ -132,7 +153,16 @@ export default {
       if (!raw || raw.length > 16000) throw new Problem(400, 'Invalid photograph details.');
       let metadata: { customer_id: string; measurement_date: string; notes: string };
       try {
-        metadata = JSON.parse(decodeURIComponent(raw));
+        const input = JSON.parse(decodeURIComponent(raw));
+        if (!input || typeof input !== 'object' || Array.isArray(input))
+          throw new Error('Invalid metadata');
+        // Copy only accepted fields. Untrusted JSON must never override id/owner_id,
+        // upload state or object keys in a service-role database insert.
+        metadata = {
+          customer_id: input.customer_id,
+          measurement_date: input.measurement_date,
+          notes: input.notes,
+        };
       } catch {
         throw new Problem(400, 'Invalid photograph details.');
       }
