@@ -1,5 +1,5 @@
 import { useHistory } from './queries';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useImperativeHandle, type Ref } from 'react';
 import { Mic, MicOff, Camera, ArrowLeft, ArrowRight } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { CustomerPicker } from './Customers';
@@ -103,10 +103,12 @@ function Instructions({ value, onChange }: { value: string; onChange: (s: string
   );
 }
 export default function NewOrder({
+  resetRef,
   initial,
   active,
   onFresh,
 }: {
+  resetRef?: Ref<{ reset: () => boolean }>;
   initial?: Customer;
   active: boolean;
   onFresh: () => void;
@@ -127,6 +129,18 @@ export default function NewOrder({
     [preparing, setPreparing] = useState(false),
     [saveProgress, setSaveProgress] = useState(''),
     [saved, setSaved] = useState<Order>();
+  function reset() {
+    if (busy || designBusy || preparing) return false;
+    if (
+      !saved &&
+      customer &&
+      !confirm('Start a new order? Unsaved notes and temporary designs will be discarded.')
+    )
+      return false;
+    onFresh();
+    return true;
+  }
+  useImperativeHandle(resetRef, () => ({ reset }));
   const request = useRef(crypto.randomUUID()),
     designIds = useRef(new WeakMap<File, string>());
   const measurementQuery = useHistory<Measurement>(
@@ -185,18 +199,7 @@ export default function NewOrder({
           <h1>New Order</h1>
           <p>Choose a customer, add photos and notes, then save the order.</p>
         </div>
-        <Button
-          variant="secondary"
-          disabled={busy || designBusy}
-          onClick={() => {
-            if (
-              saved ||
-              !customer ||
-              confirm('Start a new order? Unsaved notes and temporary designs will be discarded.')
-            )
-              onFresh();
-          }}
-        >
+        <Button variant="secondary" disabled={busy || designBusy} onClick={() => reset()}>
           Start new order
         </Button>
       </div>

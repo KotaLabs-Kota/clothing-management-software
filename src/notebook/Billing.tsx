@@ -1,5 +1,5 @@
 import { useHistory } from './queries';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useImperativeHandle, type Ref } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { CustomerPicker } from './Customers';
@@ -7,10 +7,12 @@ import { dateToday, paise, totals, money, type Customer, type Bill, type Order }
 import * as api from './repository';
 import { BillDocument } from './Documents';
 export default function Billing({
+  resetRef,
   initial,
   onFresh,
   active,
 }: {
+  resetRef?: Ref<{ reset: () => boolean }>;
   initial?: Customer;
   onFresh: () => void;
   active: boolean;
@@ -26,6 +28,22 @@ export default function Billing({
     [existing, setExisting] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  function reset() {
+    if (busy) return false;
+    const changed =
+      customer ||
+      date !== dateToday() ||
+      discount !== '0' ||
+      advance !== '0' ||
+      items.length !== 1 ||
+      items[0].amount !== '' ||
+      items[0].description !== 'Stitching';
+    if (!bill && changed && !confirm('Discard this unsaved bill and start a new one?'))
+      return false;
+    onFresh();
+    return true;
+  }
+  useImperativeHandle(resetRef, () => ({ reset }));
   const request = useRef(crypto.randomUUID());
   const orderQuery = useHistory<Order & { bills?: Bill[] }>(
     'orders',
@@ -66,13 +84,7 @@ export default function Billing({
           <h1>Create Bill</h1>
           <p>Add the work, price and payment. See how much is left to pay.</p>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            if (bill || !customer || confirm('Discard this unsaved bill and start a new one?'))
-              onFresh();
-          }}
-        >
+        <Button variant="secondary" disabled={busy} onClick={() => reset()}>
           New bill
         </Button>
       </div>

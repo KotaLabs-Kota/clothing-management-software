@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { setCacheOwner } from './notebook/cache';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   BookOpen,
@@ -210,7 +210,10 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
     [orderSeed, setOrderSeed] = useState<Customer>(),
     [billSeed, setBillSeed] = useState<Customer>(),
     [orderKey, setOrderKey] = useState(0),
-    [billKey, setBillKey] = useState(0);
+    [billKey, setBillKey] = useState(0),
+    [sectionKey, setSectionKey] = useState(0);
+  const orderReset = useRef<{ reset: () => boolean } | null>(null);
+  const billReset = useRef<{ reset: () => boolean } | null>(null);
   const { needRefresh, updateServiceWorker } = updates;
   useEffect(() => {
     const change = () => {
@@ -239,6 +242,28 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
   function go(page: Page, id?: string) {
     location.hash = encodeURIComponent(page) + (id ? '/' + id : '');
     setCurrent({ page, id });
+    setError('');
+    window.scrollTo(0, 0);
+  }
+  function openSection(page: Page) {
+    // Switching sections keeps drafts. Tapping the current section starts it over.
+    if (page === current.page) {
+      // A photo dialog may have its own upload/preparation in progress.
+      if (document.querySelector('main [role="dialog"] .spin')) return;
+      if (page === 'Create Bill') {
+        if (!billReset.current?.reset()) return;
+      } else if (page === 'New Order') {
+        if (!orderReset.current?.reset()) return;
+      } else {
+        const form = document.querySelector(
+          'main [role="dialog"] input, main [role="dialog"] textarea',
+        );
+        if (form && !confirm('Return to the start of this section? Unsaved changes will be lost.'))
+          return;
+        setSectionKey((k) => k + 1);
+      }
+    }
+    go(page);
   }
   function startOrder(c?: Customer) {
     if (c && !confirm(`Start an order for ${c.name}? Any unfinished order draft will be replaced.`))
@@ -257,7 +282,14 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
   return (
     <div className="notebook">
       <header className="nb-header">
-        <a href="#Dashboard" aria-label="Vastra dashboard">
+        <a
+          href="#Dashboard"
+          aria-label="Vastra dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            openSection('Dashboard');
+          }}
+        >
           <img className="vastra-header-logo" src="/vastra-wordmark.svg" alt="Vastra" />
           <span className="vastra-header-caption">Your shop, in one place</span>
         </a>
@@ -281,7 +313,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
           <button
             key={p.name}
             aria-current={current.page === p.name ? 'page' : undefined}
-            onClick={() => go(p.name)}
+            onClick={() => openSection(p.name)}
           >
             <p.icon size={21} />
             <span>{p.name}</span>
@@ -328,6 +360,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
         <ErrorBox error={error} />
         {current.page === 'Dashboard' && (
           <Dashboard
+            key={sectionKey}
             open={(c) => go('Customers', c.id)}
             newOrder={() => go('New Order')}
             newBill={() => go('Create Bill')}
@@ -365,12 +398,13 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
                 </div>
               </div>
               <section className="nb-panel">
-                <CustomerPicker onPick={(c) => go('Customers', c.id)} />
+                <CustomerPicker key={sectionKey} onPick={(c) => go('Customers', c.id)} />
               </section>
             </>
           ))}
         <div hidden={current.page !== 'New Order'}>
           <NewOrder
+            resetRef={orderReset}
             key={orderKey}
             initial={orderSeed}
             active={current.page === 'New Order'}
@@ -379,13 +413,14 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
         </div>
         <div hidden={current.page !== 'Create Bill'}>
           <Billing
+            resetRef={billReset}
             key={billKey}
             initial={billSeed}
             active={current.page === 'Create Bill'}
             onFresh={() => startBill()}
           />
         </div>
-        {current.page === 'Reports' && <Reports />}
+        {current.page === 'Reports' && <Reports key={sectionKey} />}
       </main>
       <footer className="nb-footer">
         <span>Vastra · Made for your daily work</span>
