@@ -181,9 +181,9 @@ export default function NewOrder({
     <>
       <div className="nb-heading nb-page-intro">
         <div>
-          <span className="nb-eyebrow">LET’S MAKE SOMETHING</span>
+          <span className="nb-eyebrow">ADD AN ORDER</span>
           <h1>New Order</h1>
-          <p>Customer → measurement photo → optional design → notes → preview & share</p>
+          <p>Choose a customer, add photos and notes, then save the order.</p>
         </div>
         <Button
           variant="secondary"

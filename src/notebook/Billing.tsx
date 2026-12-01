@@ -56,9 +56,9 @@ export default function Billing({
     <>
       <div className="nb-heading nb-page-intro">
         <div>
-          <span className="nb-eyebrow">THE FINISHING TOUCH</span>
+          <span className="nb-eyebrow">BILLS & PAYMENTS</span>
           <h1>Create Bill</h1>
-          <p>Work descriptions, prices and a clear remaining balance.</p>
+          <p>Add the work, price and payment. See how much is left to pay.</p>
         </div>
         <Button
           variant="secondary"

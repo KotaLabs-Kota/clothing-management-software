@@ -26,7 +26,7 @@ export async function documentPDF(title: string, lines: DocumentLine[]) {
     ctx.fillRect(0, 0, 1240, 1754);
     ctx.fillStyle = '#17324d';
     ctx.font = 'bold 34px Manrope, "Noto Sans Devanagari", sans-serif';
-    ctx.fillText('KotaLabs', 70, 80);
+    ctx.fillText('Vastra', 70, 80);
     ctx.font = '24px Manrope, "Noto Sans Devanagari", sans-serif';
     ctx.fillText(title, 70, 125);
     ctx.strokeStyle = '#d8dee6';
@@ -39,7 +39,7 @@ export async function documentPDF(title: string, lines: DocumentLine[]) {
   function flush() {
     ctx.fillStyle = '#6a7888';
     ctx.font = '18px Manrope, "Noto Sans Devanagari", sans-serif';
-    ctx.fillText(`KotaLabs · ${page + 1}`, 70, 1705);
+    ctx.fillText(`Vastra · Designed by KotaLabs · ${page + 1}`, 70, 1705);
     if (page++) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, 595.28, 841.89);
   }
@@ -119,7 +119,7 @@ export function SharePanel({
     try {
       await fn();
       setStatus(
-        'Sharing chooser opened. Choose WhatsApp and any contact, then confirm sending there. Delivery is not confirmed by KotaLabs.',
+        'Share menu opened. Choose WhatsApp and a contact, then send it there. This app cannot check if it was delivered.',
       );
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
@@ -130,7 +130,7 @@ export function SharePanel({
   return (
     <section className="nb-share">
       <h3>Share with any WhatsApp contact</h3>
-      <p>WhatsApp lets you search for the recipient. KotaLabs does not mark messages as sent.</p>
+      <p>Choose any contact in WhatsApp. This app cannot check if the message was sent.</p>
       <ErrorBox error={error} />
       {status && <p role="status">{status}</p>}
       <Button
@@ -255,7 +255,7 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
         Download PDF bill
       </Button>
       <SharePanel
-        text={`KotaLabs bill ${bill.bill_number}\nCustomer: ${person.name}\nDate: ${bill.bill_date}\nTotal: ${money(bill.total_amount)}\nAdvance: ${money(bill.advance_amount)}\nBalance: ${money(bill.balance_amount)}`}
+        text={`Vastra bill ${bill.bill_number}\nCustomer: ${person.name}\nDate: ${bill.bill_date}\nTotal: ${money(bill.total_amount)}\nAdvance: ${money(bill.advance_amount)}\nBalance: ${money(bill.balance_amount)}`}
         files={pdf ? [new File([pdf], `${bill.bill_number}.pdf`, { type: 'application/pdf' })] : []}
         busy={!pdf && !error}
       />

@@ -13,10 +13,10 @@ export default defineConfig(({ command, mode }) => {
         registerType: 'prompt',
         includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
         manifest: {
-          name: 'KotaLabs Tailor Management',
-          short_name: 'KotaLabs',
-          theme_color: '#285f4e',
-          background_color: '#f7f7f0',
+          name: 'Vastra · Shop notebook',
+          short_name: 'Vastra',
+          theme_color: '#30251e',
+          background_color: '#faf7f0',
           display: 'standalone',
           start_url: '/',
           icons: [

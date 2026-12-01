@@ -83,7 +83,7 @@ test('active shop keeps update confirmation instead of auto-reloading unsaved wo
     )
     .toBe(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   const before = await page.evaluate(() => Number(sessionStorage.getItem('pwa-boots')));
   const original = await readFile('dist/sw.js', 'utf8');
   try {

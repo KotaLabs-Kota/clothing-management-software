@@ -41,9 +41,9 @@ export default function Reports() {
     <>
       <div className="nb-page-intro nb-heading">
         <div>
-          <span className="nb-eyebrow">THE BIG PICTURE, WITHOUT THE FUSS</span>
+          <span className="nb-eyebrow">YOUR SHOP RECORDS</span>
           <h1>Reports</h1>
-          <p>Pick your dates. See the details. Keep a copy.</p>
+          <p>Choose dates to view orders, bills and payments.</p>
         </div>
         <span className="nb-page-icon">
           <Download size={27} />
@@ -86,9 +86,8 @@ export default function Reports() {
           Show records
         </Button>
         <p>
-          Bill dates select bills; order dates select unbilled orders. Customers added during this
-          range are included when they have no activity in the range. Linked orders are not
-          double-counted.
+          Bills appear by bill date. Orders without a bill appear by order date. New customers with
+          no orders or bills in these dates also appear. Each order is counted only once.
         </p>
         <ErrorBox error={error || reportQuery.error?.message || ''} />
         {status && <p role="status">{status}</p>}
@@ -110,7 +109,7 @@ export default function Reports() {
                         );
                       saveFile(
                         await documentPDF(`Report · ${start} to ${end}`, reportLines(rows)),
-                        `KotaLabs-report-${start}-${end}.pdf`,
+                        `Vastra-report-${start}-${end}.pdf`,
                       );
                     })
                   }
@@ -143,7 +142,7 @@ export default function Reports() {
                         ],
                         { type: 'text/csv;charset=utf-8' },
                       ),
-                      `KotaLabs-report-${start}-${end}.csv`,
+                      `Vastra-report-${start}-${end}.csv`,
                     )
                   }
                 >
@@ -206,10 +205,10 @@ export default function Reports() {
         )}
       </section>
       <details className="nb-panel">
-        <summary>Keep a safe backup of shop records and photographs</summary>
+        <summary>Download a backup of all records and photos</summary>
         <p>
-          These backups include all dates, independent of the report filters. Keep them on a
-          protected drive. Backups contain personal information and are not encrypted by KotaLabs.
+          These backups include all dates, not just the dates above. Keep them on a protected drive.
+          Downloaded backups contain private customer details and are not password protected.
           Unsaved drawings are not included. Download measurement and saved-design batches
           separately. Downloaded files are not automatic backups.
         </p>
@@ -224,7 +223,7 @@ export default function Reports() {
                 zip.file('shop-records.data', JSON.stringify(records));
                 saveFile(
                   await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }),
-                  `KotaLabs-records-${dateToday()}.zip`,
+                  `Vastra-records-${dateToday()}.zip`,
                 );
                 setStatus(
                   'Record backup prepared. Complete the save on your device. Photographs are backed up separately.',
@@ -256,7 +255,7 @@ export default function Reports() {
                 }
                 saveFile(
                   await zip.generateAsync({ type: 'blob' }),
-                  `KotaLabs-measurements-${dateToday()}-batch-${batch + 1}.zip`,
+                  `Vastra-measurements-${dateToday()}-batch-${batch + 1}.zip`,
                 );
                 setStatus(
                   `Photo batch ${batch + 1} prepared. Complete the save and keep all batches. If you cancelled the save, restart photo backup to repeat.`,
@@ -291,7 +290,7 @@ export default function Reports() {
                 }
                 saveFile(
                   await zip.generateAsync({ type: 'blob' }),
-                  `KotaLabs-designs-${dateToday()}-batch-${designBatch + 1}.zip`,
+                  `Vastra-designs-${dateToday()}-batch-${designBatch + 1}.zip`,
                 );
                 setStatus(
                   `Design batch ${designBatch + 1} prepared. Complete the save and keep all batches. Restart photo backup if the save was cancelled.`,
@@ -321,7 +320,7 @@ export default function Reports() {
         </p>
       </details>
       <details className="nb-panel">
-        <summary>Recover older on-device records</summary>
+        <summary>Find older records on this device</summary>
         <p>
           Use this on the original tablet and original app address. This read-only export keeps
           older records and original bill photographs; it does not import, change or delete them.
@@ -357,7 +356,7 @@ export default function Reports() {
                 )
               )
                 void run(async () => {
-                  saveFile(await legacyBackup(name), `KotaLabs-older-records-${dateToday()}.zip`);
+                  saveFile(await legacyBackup(name), `Vastra-older-records-${dateToday()}.zip`);
                   setStatus(
                     'Older-record archive prepared. Complete the device save, then have the administrator verify it before migration. Originals were not changed.',
                   );

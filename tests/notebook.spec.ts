@@ -7,7 +7,7 @@ test('five-section navigation, duplicate prevention, edit and customer archive r
 }) => {
   const store = await setup(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   if (process.env.NOTEBOOK_SCREENSHOTS)
     await page.screenshot({ path: 'artifacts/notebook-dashboard-tablet.png', fullPage: true });
   const nav = page.getByRole('navigation');
@@ -480,9 +480,7 @@ test('record and saved-design backup batches include persisted attachments', asy
     created_at: new Date().toISOString(),
   });
   await page.goto('/#Reports');
-  await page
-    .getByText('Keep a safe backup of shop records and photographs', { exact: true })
-    .click();
+  await page.getByText('Download a backup of all records and photos', { exact: true }).click();
   const records = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save all shop records', exact: true }).click();
   const { default: JSZip } = await import('jszip');
