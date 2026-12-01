@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { setup, notebookPhoto, customerId } from './notebook-fixture';
 const person = /Priya Sharma.*9876543210/;
-test('five-section navigation, duplicate prevention, edit and customer archive retain photo history', async ({
+test('five-section navigation, duplicate prevention and edit retain customers and photo history', async ({
   page,
 }) => {
   const store = await setup(page);
@@ -28,10 +28,12 @@ test('five-section navigation, duplicate prevention, edit and customer archive r
   await page.getByLabel('Full name', { exact: true }).fill('Priya Updated');
   await page.getByRole('button', { name: 'Save customer', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Priya Updated', exact: true })).toBeVisible();
-  page.once('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Delete customer', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
-  expect(store.customers[0].deleted_at).toBeTruthy();
+  await expect(page.getByRole('button', { name: /delete customer|archive customer/i })).toHaveCount(
+    0,
+  );
+  expect(store.customers[0].deleted_at).toBeFalsy();
+  await nav.getByRole('button', { name: 'Customers', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Priya Updated.*9876543210/ })).toBeVisible();
   expect(store.measurements).toHaveLength(1);
 });
 test('measurement gallery preview and replacement precede private upload; old photos stay', async ({

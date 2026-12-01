@@ -118,22 +118,6 @@ export async function saveCustomer(
   }
   return done(checked(r) as Customer, false);
 }
-export async function archiveCustomer(id: string) {
-  await requireShopAccess();
-  const identity = cacheOwner();
-  const row = checked(
-    await client()
-      .from('customers')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', id)
-      .select()
-      .single(),
-  ) as Customer;
-  if (identity === cacheOwner()) {
-    invalidateAfterWrite([['customers'], ['dashboard'], ['report']]);
-    seed(['customer', id], row);
-  }
-}
 async function loadHistory<T>(
   table: 'measurements' | 'orders' | 'bills',
   customerId: string,

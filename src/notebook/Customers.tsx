@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useHistory } from './queries';
 import { useEffect, useRef, useState } from 'react';
-import { Search, Plus, ArrowLeft, Camera, Edit2, Trash2 } from 'lucide-react';
+import { Search, Plus, ArrowLeft, Camera, Edit2 } from 'lucide-react';
 import { Button, Modal, Field, ErrorBox } from '../components/ui';
 import type { Customer, Measurement, Order, Bill } from './model';
 import { money } from './model';
@@ -229,8 +229,6 @@ export function CustomerDetail({
     [bill, setBill] = useState<Bill>(),
     [capture, setCapture] = useState(false),
     [edit, setEdit] = useState(false),
-    [error, setError] = useState(''),
-    [mutating, setLoading] = useState(false),
     [photoPage, setPhotoPage] = useState(0),
     [orderPage, setOrderPage] = useState(0),
     [billPage, setBillPage] = useState(0);
@@ -247,7 +245,7 @@ export function CustomerDetail({
     bills = billQuery.rows;
   const current =
     tab === 'Measurement photos' ? photoQuery : tab === 'Orders' ? orderQuery : billQuery;
-  const loading = mutating || current.loading;
+  const loading = current.loading;
   function loadMore() {
     if (tab === 'Measurement photos') setPhotoPage((p) => p + 1);
     else if (tab === 'Orders') setOrderPage((p) => p + 1);
@@ -277,30 +275,6 @@ export function CustomerDetail({
                 <Edit2 size={19} />
                 Edit customer
               </Button>
-              <Button
-                variant="danger"
-                loading={loading}
-                onClick={async () => {
-                  if (
-                    !confirm(
-                      'Delete this customer from the active list? Existing measurement photographs, orders and bills will be retained. This mobile number stays reserved.',
-                    )
-                  )
-                    return;
-                  setLoading(true);
-                  try {
-                    await api.archiveCustomer(customer.id);
-                    onBack();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-              >
-                <Trash2 size={19} />
-                Delete customer
-              </Button>
             </div>
           )}
         </div>
@@ -313,7 +287,7 @@ export function CustomerDetail({
           </div>
         )}
       </section>
-      <ErrorBox error={error || current.error} />
+      <ErrorBox error={current.error} />
       <section className="nb-panel">
         <div className="nb-tabs">
           {['Measurement photos', 'Orders', 'Bills'].map((t) => (
