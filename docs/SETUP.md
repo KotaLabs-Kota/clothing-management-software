@@ -6,7 +6,7 @@ This replaces the old Firebase/local-only setup **for the active notebook UI**. 
 
 1. Keep the current app installed, its original domain/browser profile and its IndexedDB data. Do not clear storage, uninstall, reset databases or delete Firebase data. Take the old app's existing backups before upgrading.
 2. Export the live Firebase collections/auth/workspace mapping through the existing authorised administrator tooling. Preserve original bill-image files on every device: Firestore never contained those local binaries.
-3. The new **Reports → Recover older on-device records** action can export existing `kotalabs-*` IndexedDB databases at the same origin in read-only mode, including archived records, queues and original bill-image blobs. It never calls the old demo initializer. It cannot see another origin, browser profile, Android app storage or cloud Firestore. The owner chooses and confirms the authorised database. A 100 MiB original-file safety limit requires administrator batch recovery for larger databases. The original app's old backup remains essential.
+3. The former Reports backup and older-device recovery controls were removed at the owner's request. They are not available in the shop, Admin or Super Admin. Legacy source helpers remain for preservation compatibility, but no active screen calls them. Existing on-device databases, cloud records and photos are untouched. Do not clear storage or uninstall an older app as part of this UI change.
 4. Inspect the real Supabase project, `public` tables/functions/sequences/policies and Auth users. The authorised project was subsequently inspected before migration: it had no public tables or sequences and no existing migrations. For any different project, repeat this review before applying SQL. Save a database backup first. Resolve any name conflict by reviewing a new migration; do not drop existing tables to make this migration work.
 5. Reconcile customer counts, unique mobile numbers, typed historical measurements, orders, bill originals and timestamps. Old typed measurements do **not** become notebook photos automatically. Do not fabricate images or throw away these records. Keep the legacy archive readable with the previous app/administrator tools until a reviewed mapping/import and reconciliation are approved. No automatic import or restore is provided.
 
@@ -61,8 +61,8 @@ Historical initial connection checkpoint: the initial migration is applied to `c
 - Create a customer or find the existing mobile. Add a photo, inspect the readable preview, tick the confirmation and explicitly upload. A replaced preview does not replace historical entries.
 - Orders can reuse an older measurement photo. Save an order before sharing; choose WhatsApp/contact in the OS sheet. Review voice transcription and attachments. A successful chooser is not a sent/delivered receipt.
 - Reports: choose start/end, **Show records**, then PDF/CSV. Bill date selects bills; order date selects unbilled orders. Customers added in range appear if they have no included activity. Linked orders are not double-counted.
-- **Save all shop records** creates a ZIP snapshot of the owner's tables. **Save photo batch** exports up to 25 original JPEGs per ZIP plus the index. Continue until no more photographs. Restart to repeat a cancelled save. Archive both records and all photo batches securely. Download/share sheets do not confirm the destination saved anything.
-- For a consistent multi-file backup, pause record creation during export. Verify counts and open representative PDFs/photographs on another trusted device. Keep at least two protected copies. No automatic scheduled backup or one-click restore exists; administrator-reviewed restore must preserve IDs/ownership/keys and be trialled in staging before production.
+- Full-record ZIP, photo/design-batch backup and older-device recovery controls are no longer offered in any app screen, by owner request. PDF/CSV date reports remain available. This removal does not delete or migrate any existing data and does not add a replacement or automatic backup service.
+- Any full backup or recovery must be arranged separately through authorised provider/device tooling; a report export is not a full photo backup.
 
 ## 6. Required release acceptance
 
@@ -75,7 +75,7 @@ Historical initial connection checkpoint: the initial migration is applied to `c
 - [ ] Customer duplicate/edit/confirmed archive and preserved history verified.
 - [ ] Order/canvas/notes/preview and real WhatsApp image + text or explicit fallback verified.
 - [ ] Itemised bill/advance/balance, PDF Hindi/English readability and actual WhatsApp PDF verified.
-- [ ] Date reports/CSV, full records + every photo ZIP, backup reconciliation verified.
+- [ ] Date reports/PDF/CSV verified; any separately arranged full backup reconciled.
 - [ ] Real Android tablet and phone portrait/landscape, stylus, microphone denial, camera denial, picker cancellation, keyboard and back button tested (see PHONE_APP.md).
 - [ ] Existing Vercel preview/env/security/offline/update behavior checked; production promotion explicitly approved.
 

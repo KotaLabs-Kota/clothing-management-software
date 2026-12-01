@@ -1,13 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
-import JSZip from 'jszip';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { dateToday, safeCSV, money, type ReportRow } from './model';
 import * as api from './repository';
 import { documentPDF, reportLines } from './Documents';
 import { saveFile } from './media';
-import { legacyDatabases, legacyBackup } from './legacy';
 export default function Reports() {
   const [start, setStart] = useState(dateToday().slice(0, 8) + '01'),
     [end, setEnd] = useState(dateToday()),
@@ -15,11 +13,7 @@ export default function Reports() {
     [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [status, setStatus] = useState(''),
-    [batch, setBatch] = useState(0),
-    [designBatch, setDesignBatch] = useState(0),
     [page, setPage] = useState(0);
-  const [legacy, setLegacy] = useState<string[]>([]);
   const reportQuery = useQuery({ ...api.reportOptions(start, end), enabled: loaded });
   useEffect(() => {
     if (reportQuery.data) setRows(reportQuery.data);
@@ -28,7 +22,6 @@ export default function Reports() {
     if (busy) return;
     setBusy(true);
     setError('');
-    setStatus('');
     try {
       await fn();
     } catch (e) {
@@ -90,7 +83,6 @@ export default function Reports() {
           no orders or bills in these dates also appear. Each order is counted only once.
         </p>
         <ErrorBox error={error || reportQuery.error?.message || ''} />
-        {status && <p role="status">{status}</p>}
         {loaded && (
           <>
             <div className="nb-heading">
@@ -204,169 +196,6 @@ export default function Reports() {
           </>
         )}
       </section>
-      <details className="nb-panel">
-        <summary>Download a backup of all records and photos</summary>
-        <p>
-          These backups include all dates, not just the dates above. Keep them on a protected drive.
-          Downloaded backups contain private customer details and are not password protected.
-          Unsaved drawings are not included. Download measurement and saved-design batches
-          separately. Downloaded files are not automatic backups.
-        </p>
-        <div className="nb-actions">
-          <Button
-            variant="secondary"
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                const records = await api.backupRecords();
-                const zip = new JSZip();
-                zip.file('shop-records.data', JSON.stringify(records));
-                saveFile(
-                  await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }),
-                  `Vastra-records-${dateToday()}.zip`,
-                );
-                setStatus(
-                  'Record backup prepared. Complete the save on your device. Photographs are backed up separately.',
-                );
-              })
-            }
-          >
-            Save all shop records
-          </Button>
-          <Button
-            variant="secondary"
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                const photos = await api.photoBatch(batch);
-                if (!photos.length) {
-                  setStatus('No more photograph batches. Keep every previously downloaded batch.');
-                  return;
-                }
-                const zip = new JSZip();
-                zip.file('photo-index.data', JSON.stringify(photos));
-                for (let i = 0; i < photos.length; i++) {
-                  setStatus(`Preparing photograph ${i + 1} of ${photos.length}…`);
-                  const p = photos[i];
-                  zip.file(
-                    `${p.customer_id}/${p.measurement_date}-${p.id}.jpg`,
-                    await api.photoBlob(p.id),
-                  );
-                }
-                saveFile(
-                  await zip.generateAsync({ type: 'blob' }),
-                  `Vastra-measurements-${dateToday()}-batch-${batch + 1}.zip`,
-                );
-                setStatus(
-                  `Photo batch ${batch + 1} prepared. Complete the save and keep all batches. If you cancelled the save, restart photo backup to repeat.`,
-                );
-                setBatch((b) => b + 1);
-              })
-            }
-          >
-            Save photo batch {batch + 1} (up to 25)
-          </Button>
-          <Button
-            variant="secondary"
-            loading={busy}
-            onClick={() =>
-              void run(async () => {
-                const photos = await api.designBatch(designBatch);
-                if (!photos.length) {
-                  setStatus(
-                    'No more saved-design batches. Keep all previously downloaded batches.',
-                  );
-                  return;
-                }
-                const zip = new JSZip();
-                zip.file('design-index.data', JSON.stringify(photos));
-                for (let i = 0; i < photos.length; i++) {
-                  const p = photos[i];
-                  setStatus(`Preparing saved design ${i + 1} of ${photos.length}…`);
-                  zip.file(
-                    `${p.customer_id}/${p.order_id}/${p.id}.${p.content_type === 'image/png' ? 'png' : 'jpg'}`,
-                    await api.photoBlob(p.id, 'designs'),
-                  );
-                }
-                saveFile(
-                  await zip.generateAsync({ type: 'blob' }),
-                  `Vastra-designs-${dateToday()}-batch-${designBatch + 1}.zip`,
-                );
-                setStatus(
-                  `Design batch ${designBatch + 1} prepared. Complete the save and keep all batches. Restart photo backup if the save was cancelled.`,
-                );
-                setDesignBatch((n) => n + 1);
-              })
-            }
-          >
-            Save design batch {designBatch + 1} (up to 25)
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              setBatch(0);
-              setDesignBatch(0);
-              setStatus('Photo backup restarted at batch 1.');
-            }}
-          >
-            Restart photo backup
-          </Button>
-        </div>
-        <p>
-          Do not delete the originals until another device has verified the backups. No records or
-          history are automatically deleted. Restore/migration must be reviewed by the
-          owner/administrator.
-        </p>
-      </details>
-      <details className="nb-panel">
-        <summary>Find older records on this device</summary>
-        <p>
-          Use this on the original tablet and original app address. This read-only export keeps
-          older records and original bill photographs; it does not import, change or delete them.
-          Only export a database you are authorised to access. Older cloud records need a separate
-          administrator export.
-        </p>
-        <Button
-          variant="secondary"
-          loading={busy}
-          onClick={() =>
-            void run(async () => {
-              const names = await legacyDatabases();
-              setLegacy(names);
-              setStatus(
-                names.length
-                  ? 'Choose the older database to export.'
-                  : 'No older databases found in this browser. Do not uninstall the original app or clear its storage.',
-              );
-            })
-          }
-        >
-          Find older on-device records
-        </Button>
-        {legacy.map((name) => (
-          <Button
-            key={name}
-            variant="secondary"
-            loading={busy}
-            onClick={() => {
-              if (
-                confirm(
-                  `Export all older records and original photographs from ${name}? Keep this archive private.`,
-                )
-              )
-                void run(async () => {
-                  saveFile(await legacyBackup(name), `Vastra-older-records-${dateToday()}.zip`);
-                  setStatus(
-                    'Older-record archive prepared. Complete the device save, then have the administrator verify it before migration. Originals were not changed.',
-                  );
-                });
-            }}
-          >
-            Export {name}
-          </Button>
-        ))}
-      </details>
     </>
   );
 }

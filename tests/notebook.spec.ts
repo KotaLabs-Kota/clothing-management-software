@@ -468,29 +468,24 @@ test('old Worker blocks saving selected designs honestly before uploading or cre
   expect(store.orders).toHaveLength(0);
 });
 
-test('record and saved-design backup batches include persisted attachments', async ({ page }) => {
+test('Reports has no backup or older-record recovery controls and leaves data untouched', async ({
+  page,
+}) => {
   const store = await setup(page);
-  store.order_designs.push({
-    id: crypto.randomUUID(),
-    customer_id: customerId,
-    order_id: crypto.randomUUID(),
-    position: 0,
-    content_type: 'image/jpeg',
-    upload_state: 'ready',
-    created_at: new Date().toISOString(),
-  });
+  const original = JSON.stringify(store);
   await page.goto('/#Reports');
-  await page.getByText('Download a backup of all records and photos', { exact: true }).click();
-  const records = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save all shop records', exact: true }).click();
-  const { default: JSZip } = await import('jszip');
-  const recordZip = await JSZip.loadAsync(await readFile((await (await records).path())!));
-  const data = JSON.parse(await recordZip.file('shop-records.data')!.async('string'));
-  expect(data.data.order_designs[0].id).toBe(store.order_designs[0].id);
-  const images = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save design batch 1 (up to 25)', exact: true }).click();
-  const imageZip = await JSZip.loadAsync(await readFile((await (await images).path())!));
-  expect(
-    Object.keys(imageZip.files).some((name) => name.endsWith(store.order_designs[0].id + '.jpg')),
-  ).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Start date')).toBeVisible();
+  await expect(page.getByLabel('End date')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show records', exact: true })).toBeVisible();
+  await expect(page.locator('main details')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', {
+      name: /backup|photo batch|design batch|older.*records|all shop records/i,
+    }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show records', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'PDF report', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'CSV report', exact: true })).toBeVisible();
+  expect(JSON.stringify(store)).toBe(original);
 });
