@@ -23,10 +23,16 @@ export default function Billing({
     [orderId, setOrderId] = useState(''),
     [page, setPage] = useState(0),
     [bill, setBill] = useState<Bill>(),
+    [existing, setExisting] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const request = useRef(crypto.randomUUID());
-  const orderQuery = useHistory<Order>('orders', customer?.id, page, active && !bill);
+  const orderQuery = useHistory<Order & { bills?: Bill[] }>(
+    'orders',
+    customer?.id,
+    page,
+    active && !bill,
+  );
   const orders = orderQuery.rows,
     hasMore = orderQuery.hasMore;
   useEffect(() => {
@@ -73,7 +79,11 @@ export default function Billing({
       <ErrorBox error={error || orderQuery.error} />
       {bill && customer ? (
         <section className="nb-panel">
-          <p role="status">Bill saved to your shop records.</p>
+          <p role="status">
+            {existing
+              ? 'This order is Done. Here is its saved bill.'
+              : 'Bill saved to your shop records.'}
+          </p>
           <BillDocument bill={bill} person={customer} />
         </section>
       ) : (
@@ -98,17 +108,17 @@ export default function Billing({
                     d = paise(discount || '0'),
                     a = paise(advance || '0');
                   totals(work, d, a);
-                  setBill(
-                    await api.createBill(
-                      request.current,
-                      customer.id,
-                      orderId || null,
-                      date,
-                      work,
-                      d,
-                      a,
-                    ),
+                  const saved = await api.createBill(
+                    request.current,
+                    customer.id,
+                    orderId || null,
+                    date,
+                    work,
+                    d,
+                    a,
                   );
+                  setExisting(saved.id !== request.current);
+                  setBill(saved);
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -129,19 +139,38 @@ export default function Billing({
                   />
                 </Field>
                 <Field label="Link an order (optional)">
-                  <select value={orderId} onChange={(e) => setOrderId(e.target.value)}>
+                  <select
+                    disabled={busy || orderQuery.loading || !!orderQuery.error}
+                    value={orderId}
+                    onChange={(e) => {
+                      const selected = orders.find((o) => o.id === e.target.value);
+                      const saved = selected?.bills
+                        ?.slice()
+                        .sort(
+                          (a, b) =>
+                            a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+                        )[0];
+                      if (saved) {
+                        setExisting(true);
+                        setBill(saved);
+                        setError('');
+                      } else setOrderId(e.target.value);
+                    }}
+                  >
                     <option value="">No linked order</option>
                     {orders.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.order_number} · {o.order_date}
+                        {o.bills?.length ? ' · Done — View bill' : ' · Not billed'}
                       </option>
                     ))}
                   </select>
                 </Field>
               </div>
               <p>
-                To keep designs visible when this bill is reopened, link the order containing those
-                saved designs. No linked order means no attached designs.
+                Choose an order to include its saved designs. Orders marked Done already have a
+                bill. Select Done to open that bill. You can still create a bill without linking an
+                order.
               </p>
               {hasMore && (
                 <Button
@@ -235,7 +264,11 @@ export default function Billing({
                 </span>
               </div>
               <p>Bill number is generated automatically when saved. Check amounts before saving.</p>
-              <Button type="submit" loading={busy}>
+              <Button
+                type="submit"
+                loading={busy}
+                disabled={orderQuery.loading || !!orderQuery.error}
+              >
                 Save bill & prepare PDF
               </Button>
             </form>

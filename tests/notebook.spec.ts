@@ -45,6 +45,8 @@ test('measurement gallery preview and replacement precede private upload; old ph
   await expect(page.getByAltText('Photograph preview before upload')).toBeVisible();
   expect(store.uploads).toHaveLength(0);
   await page.getByLabel('Choose measurement photograph', { exact: true }).setInputFiles(file);
+  // Wait for the replacement image to finish preparing before confirming readability.
+  await expect(page.getByRole('button', { name: 'Replace photograph', exact: true })).toBeEnabled();
   await page.getByLabel('I can read the notebook page clearly.').check();
   await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Add measurement photograph' })).toHaveCount(0);

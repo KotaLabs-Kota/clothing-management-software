@@ -141,7 +141,9 @@ async function loadHistory<T>(
 ) {
   let q = client()
     .from(table)
-    .select(table === 'bills' ? '*,bill_items(*)' : '*')
+    .select(
+      table === 'bills' ? '*,bill_items(*)' : table === 'orders' ? '*,bills(*,bill_items(*))' : '*',
+    )
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false });
   if (table === 'measurements') q = q.eq('upload_state', 'ready');
@@ -199,20 +201,38 @@ export async function createBill(
 ) {
   await requireShopAccess();
   const identity = cacheOwner();
-  const result = checked(
-    await client().rpc('save_notebook_bill', {
-      p_id: id,
-      p_customer: customerId,
-      p_order: orderId,
-      p_date: date,
-      p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
-      p_discount: discount,
-      p_advance: advance,
-    }),
-  ) as Bill;
+  const response = await client().rpc('save_notebook_bill', {
+    p_id: id,
+    p_customer: customerId,
+    p_order: orderId,
+    p_date: date,
+    p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
+    p_discount: discount,
+    p_advance: advance,
+  });
+  let result: Bill;
+  if (response.error?.code === '23505' && orderId) {
+    const rows = checked(
+      await client()
+        .from('bills')
+        .select('*,bill_items(*)')
+        .eq('customer_id', customerId)
+        .eq('order_id', orderId)
+        .order('created_at')
+        .order('id')
+        .limit(1),
+    ) as Bill[];
+    if (!rows.length)
+      throw new Error('This order may already have a bill. Reopen the order list to check.');
+    result = rows[0];
+  } else result = checked(response) as Bill;
   if (identity === cacheOwner()) {
     updateHistory('bills', customerId, { ...result, bill_items: result.bill_items || items });
-    invalidateAfterWrite([['history', 'bills', customerId], ['report']]);
+    invalidateAfterWrite([
+      ['history', 'bills', customerId],
+      ['history', 'orders', customerId],
+      ['report'],
+    ]);
   }
   return result;
 }

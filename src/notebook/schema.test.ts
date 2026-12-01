@@ -20,6 +20,9 @@ beforeAll(async () => {
   await db.exec(
     readFileSync('supabase/migrations/20261130122255_notebook_initial_schema.sql', 'utf8'),
   );
+  await db.exec(
+    readFileSync('supabase/migrations/20261201092825_notebook_one_bill_per_order.sql', 'utf8'),
+  );
   await actor(A);
   customer = (
     await db.query<{ id: string }>(
@@ -132,6 +135,44 @@ describe('real PostgreSQL migration and owner policies', () => {
         0,
       ]),
     ).rejects.toThrow();
+  });
+  it('rejects a second bill UUID for the same order without changing the first bill', async () => {
+    await actor(A);
+    await expect(
+      db.query('select save_notebook_bill($1,$2,$3,$4,$5,$6,$7)', [
+        crypto.randomUUID(),
+        customer,
+        O,
+        '2026-11-28',
+        JSON.stringify([{ description: 'Duplicate', amount: 1 }]),
+        0,
+        0,
+      ]),
+    ).rejects.toThrow(/already has a bill/);
+    expect((await db.query('select * from bills')).rows).toHaveLength(1);
+    expect((await db.query('select * from bill_items')).rows).toHaveLength(2);
+  });
+  it('still allows separate standalone bills and prevents direct access to the trigger function', async () => {
+    await actor(A);
+    await db.exec('begin');
+    for (let n = 0; n < 2; n++)
+      await db.query('select save_notebook_bill($1,$2,$3,$4,$5,$6,$7)', [
+        crypto.randomUUID(),
+        customer,
+        null,
+        '2026-11-28',
+        JSON.stringify([{ description: 'Work', amount: 100 }]),
+        0,
+        0,
+      ]);
+    expect((await db.query('select * from bills')).rows).toHaveLength(3);
+    await db.exec('rollback');
+    const grant = (
+      await db.query<{ allowed: boolean }>(
+        "select has_function_privilege('authenticated','public.notebook_prevent_duplicate_order_bill()','execute') as allowed",
+      )
+    ).rows[0];
+    expect(grant.allowed).toBe(false);
   });
   it('grants only the required photo Worker access even with automatic API grants disabled', async () => {
     await db.exec('reset role;set role service_role');

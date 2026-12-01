@@ -80,3 +80,9 @@ Historical initial connection checkpoint: the initial migration is applied to `c
 - [ ] Existing Vercel preview/env/security/offline/update behavior checked; production promotion explicitly approved.
 
 Do not mark real-device or deployed-service tests passed because automated mocks passed.
+
+## Linked-order billing safety
+
+Applied to `hlesckaokwqsotbflrfr` as migration **20261201092825 / notebook_one_bill_per_order**; do not rerun there. New linked bills lock their parent order row and reject a second bill with a different ID for that same order. Existing bills/items are never deleted or rewritten. Standalone bills with no linked order remain allowed; the app cannot infer which job such a bill covers.
+
+Create Bill loads bill status with each order page, marks billed orders **Done — View bill**, and opens the saved document rather than an editable duplicate. If a stale list races another device, a duplicate rejection triggers a fresh owner/customer/order-scoped lookup of the original bill and opens it. If historical duplicates exist, the list opens the earliest saved bill deterministically; all originals stay accessible in the customer Bills history. Saving a new bill invalidates both bill and order history caches. No Cloudflare Worker update is needed.
