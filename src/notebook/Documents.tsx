@@ -3,6 +3,7 @@ import { Share2, Download, MessageCircle } from 'lucide-react';
 import { Button, ErrorBox } from '../components/ui';
 import { saveFile, shareFiles, shareText } from './media';
 import SavedDesigns from './SavedDesigns';
+import { billPDF } from './billPDF';
 import { money, type Bill, type Person, type ReportRow } from './model';
 export type DocumentLine = { text: string; bold?: boolean; space?: number };
 export async function documentPDF(title: string, lines: DocumentLine[]) {
@@ -73,21 +74,6 @@ export async function documentPDF(title: string, lines: DocumentLine[]) {
   }
   flush();
   return pdf.output('blob');
-}
-export function billLines(bill: Bill, person: Person): DocumentLine[] {
-  return [
-    { text: `Bill ${bill.bill_number}`, bold: true },
-    { text: `Date: ${bill.bill_date}` },
-    { text: `Customer: ${person.name} · ${person.customer_code}` },
-    { text: `Mobile: ${person.phone}`, space: 30 },
-    ...bill.bill_items.map((i) => ({ text: `${i.description} — ${money(i.amount)}` })),
-    { text: `Subtotal: ${money(bill.subtotal)}`, space: 4 },
-    { text: `Discount: ${money(bill.discount)}` },
-    { text: `Total: ${money(bill.total_amount)}`, bold: true },
-    { text: `Advance paid: ${money(bill.advance_amount)}` },
-    { text: `Remaining balance: ${money(bill.balance_amount)}`, bold: true, space: 30 },
-    { text: 'Thank you for your business.' },
-  ];
 }
 export function reportLines(rows: ReportRow[]): DocumentLine[] {
   return rows.flatMap((r) => [
@@ -189,7 +175,7 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
     [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    documentPDF('Customer bill', billLines(bill, person))
+    billPDF(bill, person)
       .then((b) => {
         if (live) setPDF(b);
       })

@@ -28,6 +28,14 @@ describe('notebook domain', () => {
     expect(() => totals(work, 10000, 90000)).toThrow();
     expect(() => totals([], 0, 0)).toThrow();
   });
+  it('accepts up to 10 custom bill items and rejects an eleventh', () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({
+      description: `Service ${i + 1}`,
+      amount: 10000,
+    }));
+    expect(totals(items, 0, 0).total).toBe(100000);
+    expect(() => totals([...items, items[0]], 0, 0)).toThrow('1 and 10');
+  });
   it('neutralizes spreadsheet formulas including whitespace prefixes', () => {
     const value = safeCSV([{ Name: ' =CMD()', Phone: '+919876543210', Notes: 'a,"b"' }]);
     expect(value).toContain("' =CMD()");

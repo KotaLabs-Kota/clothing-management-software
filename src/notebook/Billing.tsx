@@ -195,7 +195,7 @@ export default function Billing({
                 </Button>
               )}
               <fieldset disabled={busy} className="nb-bill-items">
-                <legend>Work items</legend>
+                <legend>Work items (up to 10)</legend>
                 {items.map((item, index) => (
                   <div className="nb-bill-item" key={index}>
                     <Field label={`Work description ${index + 1}`}>
@@ -241,7 +241,7 @@ export default function Billing({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={items.length >= 50}
+                  disabled={items.length >= 10}
                   onClick={() => setItems((rows) => [...rows, { description: '', amount: '' }])}
                 >
                   <Plus size={20} />

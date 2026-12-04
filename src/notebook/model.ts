@@ -89,7 +89,7 @@ export const money = (amount: number) =>
 export function totals(items: BillItem[], discount: number, advance: number) {
   if (
     !items.length ||
-    items.length > 50 ||
+    items.length > 10 ||
     items.some(
       (i) =>
         !i.description.trim() ||
@@ -99,7 +99,7 @@ export function totals(items: BillItem[], discount: number, advance: number) {
         i.amount > 999999999,
     )
   )
-    throw new Error('Add between 1 and 50 work items with valid amounts.');
+    throw new Error('Add between 1 and 10 work items with valid amounts.');
   const subtotal = items.reduce((s, i) => s + i.amount, 0);
   if (
     !Number.isSafeInteger(discount) ||
