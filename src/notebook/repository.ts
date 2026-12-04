@@ -257,7 +257,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
   const [bills, orders, newCustomers] = await Promise.all([
     all(
       'bills',
-      '*,customers(name,phone,customer_code),orders(order_date),bill_items(description)',
+      '*,customers(name,phone,customer_code),orders(order_date,order_number),bill_items(description)',
       (q) => q.gte('bill_date', start).lte('bill_date', end),
     ),
     all('orders', '*,customers(name,phone,customer_code)', (q) =>
@@ -279,6 +279,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
   return [
     ...bills.map((b) => ({
       ...base(b.customers),
+      order_number: b.orders?.order_number || '',
       activity_date: b.bill_date,
       order_date: b.orders?.order_date || '',
       bill_number: b.bill_number,
@@ -292,6 +293,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
       .filter((o) => !billed.has(o.id))
       .map((o) => ({
         ...base(o.customers),
+        order_number: o.order_number,
         activity_date: o.order_date,
         order_date: o.order_date,
         bill_number: '',
@@ -305,6 +307,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
       .filter((c) => !active.has(c.id))
       .map((c) => ({
         ...base(c),
+        order_number: '',
         activity_date: c.created_at.slice(0, 10),
         order_date: '',
         bill_number: '',
@@ -514,7 +517,7 @@ export const historyOptions = <T>(
 ) => readOptions(['history', table, id, page], () => loadHistory<T>(table, id, page));
 export const dashboardOptions = () => readOptions(['dashboard', dateToday()], loadDashboard);
 export const reportOptions = (start: string, end: string) =>
-  readOptions(['report', start, end], () => loadReport(start, end));
+  readOptions(['report', 'table-v2', start, end], () => loadReport(start, end));
 export const designsOptions = (id: string, page = 0) =>
   readOptions(['designs', id, page], () => loadOrderDesigns(id, page));
 export const customers = (search = '', page = 0, archived = false) =>
@@ -526,7 +529,7 @@ export const history = <T>(table: 'measurements' | 'orders' | 'bills', id: strin
   cachedRead(['history', table, id, page], () => loadHistory<T>(table, id, page));
 export const dashboard = () => cachedRead(['dashboard', dateToday()], loadDashboard);
 export const report = (start: string, end: string) =>
-  cachedRead(['report', start, end], () => loadReport(start, end));
+  cachedRead(['report', 'table-v2', start, end], () => loadReport(start, end));
 export const orderDesigns = (id: string, page = 0) =>
   cachedRead(['designs', id, page], () => loadOrderDesigns(id, page));
 export async function photoBlob(id: string, kind: 'measurements' | 'designs' = 'measurements') {

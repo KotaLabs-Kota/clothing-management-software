@@ -59,6 +59,7 @@ export type Bill = {
 };
 export type Person = { name: string; phone: string; customer_code: string };
 export type ReportRow = {
+  order_number: string;
   customer: string;
   mobile: string;
   customer_code: string;

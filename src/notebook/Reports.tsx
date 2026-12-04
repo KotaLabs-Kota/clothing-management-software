@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { dateToday, safeCSV, money, type ReportRow } from './model';
 import * as api from './repository';
-import { documentPDF, reportLines } from './Documents';
+import { reportPDF, reportTableRows } from './reportPDF';
 import { saveFile } from './media';
 export default function Reports() {
   const [start, setStart] = useState(dateToday().slice(0, 8) + '01'),
@@ -18,6 +18,7 @@ export default function Reports() {
   useEffect(() => {
     if (reportQuery.data) setRows(reportQuery.data);
   }, [reportQuery.data]);
+  const pdfRows = reportTableRows(rows);
   async function run(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -92,15 +93,15 @@ export default function Reports() {
               <div className="nb-actions">
                 <Button
                   variant="secondary"
-                  disabled={busy || !rows.length}
+                  disabled={busy || !pdfRows.length}
                   onClick={() =>
                     void run(async () => {
-                      if (rows.length > 2000)
+                      if (pdfRows.length > 2000)
                         throw new Error(
                           'For a readable PDF, choose a shorter date range (up to 2,000 records). CSV supports larger reports.',
                         );
                       saveFile(
-                        await documentPDF(`Report · ${start} to ${end}`, reportLines(rows)),
+                        await reportPDF(rows, start, end),
                         `Vastra-report-${start}-${end}.pdf`,
                       );
                     })
@@ -143,6 +144,10 @@ export default function Reports() {
                 </Button>
               </div>
             </div>
+            <p>
+              PDF includes only Order ID, customer name, price and date. Customers without orders or
+              bills are not included in the PDF.
+            </p>
             <div className="nb-table-scroll">
               <table>
                 <thead>
