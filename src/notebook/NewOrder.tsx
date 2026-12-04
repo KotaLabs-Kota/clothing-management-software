@@ -377,7 +377,7 @@ export default function NewOrder({
                   Order {saved.order_number} saved. No WhatsApp delivery is recorded.
                 </p>
                 <SharePanel
-                  text={orderText(customer, date, notes)}
+                  text={orderText({ customer_code: customer.customer_code }, date, notes)}
                   files={files}
                   busy={preparing}
                 />

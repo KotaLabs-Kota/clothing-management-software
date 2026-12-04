@@ -42,12 +42,18 @@ describe('notebook domain', () => {
     expect(value).toContain("'+919876543210");
     expect(value).toContain('a,""b""');
   });
+  it('uses the measurement instruction when order notes are empty', () => {
+    const text = orderText({ customer_code: 'KL-1' }, '2026-11-28', '  ');
+    expect(text).toContain('Please follow the attached measurement photograph.');
+    expect(text).toMatch(/^VASTRA — ORDER/);
+    expect(text).not.toMatch(/Customer:|Mobile:|KOTALABS/i);
+  });
   it('builds an arbitrary-recipient message without claiming delivery', () => {
-    const text = orderText(
-      { name: 'Priya', phone: '9876543210', customer_code: 'KL-1' },
-      '2026-11-28',
-      'Keep slightly loose',
-    );
+    const text = orderText({ customer_code: 'KL-1' }, '2026-11-28', 'Keep slightly loose');
+    expect(text).toMatch(/^VASTRA — ORDER\n/);
+    expect(text).toContain('Customer ID: KL-1');
+    expect(text).toContain('Order date: 2026-11-28');
+    expect(text).not.toMatch(/KOTALABS|Customer:|Mobile:/i);
     expect(text).toContain('Keep slightly loose');
     expect(text).toContain('Measurement photograph attached');
     expect(text).not.toContain('Sent');

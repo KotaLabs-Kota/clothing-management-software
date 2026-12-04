@@ -112,8 +112,12 @@ export function totals(items: BillItem[], discount: number, advance: number) {
     throw new Error('Discount cannot exceed the subtotal, and advance cannot exceed the total.');
   return { subtotal, total: subtotal - discount, balance: subtotal - discount - advance };
 }
-export function orderText(customer: Person, date: string, instructions: string) {
-  return `KOTALABS — ORDER\nCustomer: ${customer.name}\nMobile: ${customer.phone}\nCustomer ID: ${customer.customer_code}\nOrder date: ${date}\n\nInstructions:\n${instructions.trim() || 'Please follow the attached measurement photograph.'}\n\nMeasurement photograph attached.${'\nPlease confirm the stitching details before starting.'}`;
+export function orderText(
+  customer: Pick<Person, 'customer_code'>,
+  date: string,
+  instructions: string,
+) {
+  return `VASTRA — ORDER\nCustomer ID: ${customer.customer_code}\nOrder date: ${date}\n\nInstructions:\n${instructions.trim() || 'Please follow the attached measurement photograph.'}\n\nMeasurement photograph attached.${'\nPlease confirm the stitching details before starting.'}`;
 }
 export function safeCSV(rows: Record<string, unknown>[]) {
   if (!rows.length) return '\ufeff';

@@ -91,6 +91,9 @@ test('order photo/canvas/notes/preview/Web-Share flow saves selected designs pri
   const shared = await page.evaluate(() => (window as any).shared);
   expect(shared.files).toHaveLength(2);
   expect(shared.text).toContain('Keep fitting slightly loose.');
+  expect(shared.text).toMatch(/^VASTRA — ORDER\n/);
+  expect(shared.text).toContain('Customer ID:');
+  expect(shared.text).not.toMatch(/Priya Sharma|9876543210|KOTALABS|Customer:|Mobile:/i);
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
   expect(store.uploads).toHaveLength(1);
@@ -111,6 +114,12 @@ test('skip design and show separate text/attachment fallback without delivery cl
   await expect(page.getByRole('alert')).toContainText('cannot share these attachments together');
   await page.getByText('If combined sharing is not supported', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Share text first', exact: true })).toBeVisible();
+  const message = await page
+    .getByRole('textbox', { name: 'Message to share', exact: true })
+    .inputValue();
+  expect(message).toMatch(/^VASTRA — ORDER\n/);
+  expect(message).toContain('Please follow the attached measurement photograph.');
+  expect(message).not.toMatch(/Priya Sharma|9876543210|KOTALABS|Customer:|Mobile:/i);
   await expect(
     page.getByRole('button', { name: 'Download attachment', exact: true }),
   ).toBeVisible();
