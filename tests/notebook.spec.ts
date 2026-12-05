@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { setup, notebookPhoto, customerId } from './notebook-fixture';
 const person = /Priya Sharma.*9876543210/;
-test('five-section navigation, duplicate prevention and edit retain customers and photo history', async ({
+test('six-section navigation, duplicate prevention and edit retain customers and photo history', async ({
   page,
 }) => {
   const store = await setup(page);
@@ -11,7 +11,7 @@ test('five-section navigation, duplicate prevention and edit retain customers an
   if (process.env.NOTEBOOK_SCREENSHOTS)
     await page.screenshot({ path: 'artifacts/notebook-dashboard-tablet.png', fullPage: true });
   const nav = page.getByRole('navigation');
-  await expect(nav.getByRole('button')).toHaveCount(5);
+  await expect(nav.getByRole('button')).toHaveCount(6);
   expect(await nav.innerText()).not.toMatch(/Tailor|Settings|Measurements|Studio/);
   await expect(page.getByRole('button', { name: /notification/i })).toHaveCount(0);
   await nav.getByRole('button', { name: 'Customers', exact: true }).click();
@@ -156,6 +156,9 @@ test('itemised billing, integer totals, actual PDF bytes and date-filtered repor
   const csv = await readFile((await (await csvEvent).path())!, 'utf8');
   expect(csv).toContain('Priya Sharma');
   expect(csv).toContain('550.00');
+  const lastRow = csv.trim().split('\r\n').at(-1)!;
+  expect(lastRow).toContain('Total');
+  expect(lastRow).toContain('650.00');
   const pdfEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'PDF report', exact: true }).click();
   expect((await pdfEvent).suggestedFilename()).toMatch(/report.*pdf$/);

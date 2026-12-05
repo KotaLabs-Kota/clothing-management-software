@@ -1,4 +1,4 @@
-import { money, type ReportRow } from './model';
+import { money, reportTotal, type ReportRow } from './model';
 
 // Only the four requested columns are passed to the PDF renderer. Customer-only
 // activity isn't an order; unpriced orders must not look like free work.
@@ -145,6 +145,17 @@ export async function reportPDF(records: ReportRow[], start: string, end: string
     );
     y += height;
   });
+  if (y + 52 > 1585) {
+    flush();
+    newPage();
+  }
+  ctx.fillStyle = '#dcebe1';
+  ctx.fillRect(60, y, 1120, 52);
+  grid(y, 52);
+  ctx.fillStyle = '#173c32';
+  text('Total', 74, y + 13, true);
+  text(money(reportTotal(records)), columns[3] - 14, y + 13, true, 'right');
+  y += 52;
   if (!rows.length) {
     ctx.fillStyle = '#182b24';
     text('No orders or bills for these dates.', 74, y + 16);

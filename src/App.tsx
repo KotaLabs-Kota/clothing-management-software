@@ -15,6 +15,7 @@ import {
   CalendarDays,
   Info,
   Clock3,
+  Wallet,
 } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { Button, Field, ErrorBox } from './components/ui';
@@ -22,6 +23,8 @@ import { cleanNativeShareCache } from './native';
 import * as api from './notebook/repository';
 import { CustomerDetail, CustomerPicker } from './notebook/Customers';
 import type { Customer } from './notebook/model';
+import { money } from './notebook/model';
+import Expenses from './notebook/Expenses';
 import NewOrder from './notebook/NewOrder';
 import Billing from './notebook/Billing';
 import Reports from './notebook/Reports';
@@ -31,6 +34,7 @@ const navigation = [
   { name: 'Customers', icon: Users },
   { name: 'New Order', icon: Plus },
   { name: 'Create Bill', icon: ReceiptText },
+  { name: 'Expenses', icon: Wallet },
   { name: 'Reports', icon: FileDown },
 ] as const;
 type Page = (typeof navigation)[number]['name'];
@@ -213,6 +217,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
     [billKey, setBillKey] = useState(0),
     [sectionKey, setSectionKey] = useState(0);
   const orderReset = useRef<{ reset: () => boolean } | null>(null);
+  const expenseReset = useRef<{ reset: () => boolean } | null>(null);
   const billReset = useRef<{ reset: () => boolean } | null>(null);
   const { needRefresh, updateServiceWorker } = updates;
   useEffect(() => {
@@ -250,7 +255,9 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
     if (page === current.page) {
       // A photo dialog may have its own upload/preparation in progress.
       if (document.querySelector('main [role="dialog"] .spin')) return;
-      if (page === 'Create Bill') {
+      if (page === 'Expenses') {
+        if (!expenseReset.current?.reset()) return;
+      } else if (page === 'Create Bill') {
         if (!billReset.current?.reset()) return;
       } else if (page === 'New Order') {
         if (!orderReset.current?.reset()) return;
@@ -420,6 +427,9 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
             onFresh={() => startBill()}
           />
         </div>
+        <div hidden={current.page !== 'Expenses'}>
+          <Expenses resetRef={expenseReset} active={current.page === 'Expenses'} />
+        </div>
         {current.page === 'Reports' && <Reports key={sectionKey} />}
       </main>
       <footer className="nb-footer">
@@ -449,6 +459,7 @@ function Dashboard({
     error: queryError,
     refetch,
   } = useQuery({ ...api.dashboardOptions(), enabled: api.configured });
+  const finance = useQuery({ ...api.financeOptions(), enabled: api.configured });
   const [actionError, setError] = useState('');
   const error = actionError || queryError?.message || '';
   return (
@@ -557,6 +568,33 @@ function Dashboard({
           Retry loading
         </Button>
       )}
+      <section className="nb-panel" aria-label="This month’s money">
+        <h2>
+          This month · {new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
+        </h2>
+        <p>
+          Stitching income is the final bill total after discounts, including unpaid amounts. Profit
+          is income minus expenses.
+        </p>
+        <ErrorBox error={finance.error?.message || ''} />
+        {finance.isError && (
+          <Button variant="secondary" onClick={() => void finance.refetch()}>
+            Retry monthly totals
+          </Button>
+        )}
+        <div className="nb-finance-cards">
+          {[
+            ['Total stitching', finance.data?.income],
+            ['Total expenses', finance.data?.expenses],
+            ['Profit', finance.data?.profit],
+          ].map(([label, value]) => (
+            <div key={String(label)}>
+              <span>{label}</span>
+              <b>{typeof value === 'number' ? money(value) : '—'}</b>
+            </div>
+          ))}
+        </div>
+      </section>
       <div className="nb-stats">
         <div>
           <span className="nb-stat-icon">

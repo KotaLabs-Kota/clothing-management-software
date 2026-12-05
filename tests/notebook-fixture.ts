@@ -35,6 +35,7 @@ export async function setup(
     orders: [],
     order_designs: [],
     bills: [],
+    expenses: [],
     bill_items: [],
     uploads: [],
     access: [
@@ -131,6 +132,65 @@ export async function setup(
     const body = req.postDataJSON() as any;
     if (path === 'notebook_access') {
       await send(store.access[0]);
+      return;
+    }
+    if (path === 'notebook_finance') {
+      const month = body.p_month.slice(0, 7);
+      const income = store.bills
+        .filter((b) => b.bill_date.startsWith(month))
+        .reduce((s, b) => s + b.total_amount, 0);
+      const expenses = store.expenses
+        .filter((e) => e.expense_date.startsWith(month))
+        .reduce((s, e) => s + e.amount, 0);
+      const months: Record<string, number> = {};
+      for (const e of store.expenses) {
+        const m = e.expense_date.slice(0, 7);
+        months[m] = (months[m] || 0) + e.amount;
+      }
+      await send({
+        income,
+        expenses,
+        profit: income - expenses,
+        months: Object.keys(months)
+          .sort()
+          .reverse()
+          .map((month) => ({ month, amount: months[month] })),
+      });
+      return;
+    }
+    if (path === 'update_notebook_expense_amount') {
+      const row = store.expenses.find((e) => e.id === body.p_id);
+      if (!row) {
+        await send({ message: 'Expense not found. Reopen the expense list.' }, 400);
+        return;
+      }
+      if (row.amount !== body.p_amount && row.amount !== body.p_expected_amount) {
+        await send(
+          {
+            message: 'This expense changed on another device. Reopen it before editing.',
+            code: '40001',
+          },
+          409,
+        );
+        return;
+      }
+      row.amount = body.p_amount;
+      await send(row);
+      return;
+    }
+    if (path === 'save_notebook_expense') {
+      let row = store.expenses.find((e) => e.id === body.p_id);
+      if (!row) {
+        row = {
+          id: body.p_id,
+          expense_date: body.p_date,
+          amount: body.p_amount,
+          note: body.p_note,
+          created_at: stamp,
+        };
+        store.expenses.push(row);
+      }
+      await send(row);
       return;
     }
     if (path.startsWith('notebook_admin_')) {
