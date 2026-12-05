@@ -1,4 +1,4 @@
-// Bake the rotation into the file pixels: previews, saved designs and WhatsApp
+// Bake the rotation into the file pixels: previews, saved photos and WhatsApp
 // attachments must all use the same orientation, not just a CSS transform.
 export async function rotateImage(source: File, quarterTurns: number): Promise<File> {
   const turns = ((quarterTurns % 4) + 4) % 4;
@@ -8,11 +8,11 @@ export async function rotateImage(source: File, quarterTurns: number): Promise<F
   try {
     image = await createImageBitmap(source, { imageOrientation: 'from-image' });
   } catch {
-    throw new Error('This design could not be rotated. Try again or choose another image.');
+    throw new Error('This photo could not be rotated. Try again or choose another image.');
   }
   try {
     if (image.width * image.height > 40_000_000)
-      throw new Error('This design is too large to rotate. Choose a smaller image.');
+      throw new Error('This photo is too large to rotate. Choose a smaller image.');
     const canvas = document.createElement('canvas');
     canvas.width = turns % 2 ? image.height : image.width;
     canvas.height = turns % 2 ? image.width : image.height;
@@ -24,7 +24,7 @@ export async function rotateImage(source: File, quarterTurns: number): Promise<F
     const type = source.type === 'image/png' ? 'image/png' : 'image/jpeg';
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92));
     if (!blob || blob.size > 8 * 1024 * 1024)
-      throw new Error('This design could not be rotated. Choose a smaller image.');
+      throw new Error('This photo could not be rotated. Choose a smaller image.');
     return new File([blob], source.name, { type });
   } finally {
     image.close();

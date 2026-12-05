@@ -151,3 +151,15 @@ order designs. Intermediate turns are rendered from the original selection to
 avoid repeated JPEG compression. While preparing a turn, continue/remove/back
 and other image actions are disabled. Failed rotation leaves the selected image
 unchanged and allows retry. No database migration or Worker update is needed.
+
+## Rotate a measurement photo before saving
+
+In Add measurement photograph, choose a gallery photo or take a camera photo,
+then tap **Rotate** below the preview. Each tap turns it right by 90 degrees; four
+taps restore the original prepared image. Check readability again after rotating.
+The actual rotated image is uploaded privately, not just turned on screen. Existing
+saved measurements and the original device photo remain unchanged. Replacing the
+photo starts rotation from zero. Controls are blocked while a turn is preparing;
+failure keeps the previous preview and allows retry. After an uncertain save,
+rotation is disabled so retry can safely use the same image and request ID; replace
+the photo to start a new entry instead. No database or Worker changes required.
