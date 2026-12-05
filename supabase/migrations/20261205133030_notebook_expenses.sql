@@ -1,4 +1,4 @@
--- Additive. Apply once before deploying the expenses UI. Existing records stay unchanged.
+-- Additive. Applied live as 20261205133030. Do not reapply. Existing records stay unchanged.
 begin;
 create table public.expenses (
  id uuid primary key,
@@ -53,4 +53,5 @@ declare first_day date=date_trunc('month',p_month)::date; next_month date=(first
 end$$;
 revoke all on function public.save_notebook_expense(uuid,date,bigint,text),public.notebook_finance(date) from public,anon,authenticated,service_role;
 grant execute on function public.save_notebook_expense(uuid,date,bigint,text),public.notebook_finance(date) to authenticated;
+notify pgrst, 'reload schema';
 commit;

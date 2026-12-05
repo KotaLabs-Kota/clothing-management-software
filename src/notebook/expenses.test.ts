@@ -28,7 +28,7 @@ beforeAll(async () => {
   for (const file of [
     '20261130122255_notebook_initial_schema.sql',
     '20261130161615_notebook_admin.sql',
-    '20261201092826_notebook_expenses.sql',
+    '20261205133030_notebook_expenses.sql',
   ])
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   await db.exec(`insert into notebook_private.admins(user_id) values('${ADMIN}')`);

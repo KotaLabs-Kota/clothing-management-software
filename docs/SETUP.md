@@ -87,14 +87,20 @@ Applied to `hlesckaokwqsotbflrfr` as migration **20261201092825 / notebook_one_b
 
 Create Bill loads bill status with each order page, marks billed orders **Done — View bill**, and opens the saved document rather than an editable duplicate. If a stale list races another device, a duplicate rejection triggers a fresh owner/customer/order-scoped lookup of the original bill and opens it. If historical duplicates exist, the list opens the earliest saved bill deterministically; all originals stay accessible in the customer Bills history. Saving a new bill invalidates both bill and order history caches. No Cloudflare Worker update is needed.
 
-## Daily expenses and monthly profit (new PR — migration pending)
+## Daily expenses and monthly profit (migration applied)
 
-Before deploying the expenses UI, apply **only** the new additive migration
-`supabase/migrations/20261201092826_notebook_expenses.sql` once through the
-normal Supabase migration process. It adds the private `expenses` table,
-`save_notebook_expense` and `notebook_finance` RPCs. This migration has not been
-applied to production by this change. Do not reapply the older migrations.
-No Worker changes, credentials or new environment settings are needed.
+The additive migration
+`supabase/migrations/20261205133030_notebook_expenses.sql` has been applied to the
+live project as version **20261205133030** (`notebook_expenses`). **Do not reapply
+it or the older migrations.** It adds the private `expenses` table,
+`save_notebook_expense` and `notebook_finance` RPCs. The API schema cache was
+notified to reload. No Worker changes, credentials or new environment settings
+are needed.
+
+Verification after applying: 7 customers, 15 orders and 6 bills remained
+unchanged; 0 expenses (no test expense inserted). Expense RLS and both policies
+are enabled; authenticated reads/RPC access are allowed, anonymous finance RPC
+access and direct client expense inserts are denied.
 
 - Expenses have just date, positive amount, and an optional note. Money is stored
   as integer paise. Saves use a stable request UUID so a retry does not add twice.
@@ -110,5 +116,5 @@ No Worker changes, credentials or new environment settings are needed.
 - PDF reports finish with a total of billed prices across the selected report,
   not only the visible page. Unbilled orders add nothing to this total. Detailed
   CSV downloads also finish with a Total row in the Total INR column.
-- Ship the migration before merging/deploying the frontend. Existing customer,
+- The live database is ready for the frontend. Existing customer,
   order, photo and bill records are not rewritten or deleted.
