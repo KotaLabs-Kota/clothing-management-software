@@ -135,3 +135,29 @@ export function safeCSV(rows: Record<string, unknown>[]) {
     )
   );
 }
+
+export type Expense = { id: string; expense_date: string; amount: number; note: string };
+export type Finance = {
+  income: number;
+  expenses: number;
+  profit: number;
+  months: { month: string; amount: number }[];
+};
+export function expenseValue(date: string, amount: string, note: string) {
+  const parsed = new Date(date + 'T12:00:00Z');
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    date < '1900-01-01' ||
+    date > '2100-12-31' ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== date
+  )
+    throw new Error('Choose a valid expense date.');
+  const value = paise(amount);
+  if (value <= 0) throw new Error('Enter an expense amount greater than zero.');
+  if (note.trim().length > 1000) throw new Error('Keep the note within 1,000 characters.');
+  return { date, amount: value, note: note.trim() };
+}
+export function reportTotal(rows: ReportRow[]) {
+  return rows.filter((r) => r.kind === 'Bill').reduce((total, row) => total + row.total, 0);
+}

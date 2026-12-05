@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reportTableRows } from './reportPDF';
+import { reportTotal } from './model';
 import type { ReportRow } from './model';
 const order: ReportRow = {
   order_number: 'ORD-0000000001',
@@ -62,4 +63,14 @@ describe('compact report columns', () => {
       { order: 'BILL-1', customer: 'Priya', price: '₹500.00', date: order.activity_date },
     ]);
   });
+});
+
+it('sums only final bill totals without counting unbilled orders or customers', () => {
+  expect(
+    reportTotal([
+      { ...order, kind: 'Bill', total: 15000 },
+      { ...order, total: 50000 },
+      { ...order, kind: 'Customer', total: 50000 },
+    ]),
+  ).toBe(15000);
 });

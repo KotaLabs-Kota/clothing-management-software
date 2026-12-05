@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { setup } from './notebook-fixture';
-test('Vastra branding, simple page help and KotaLabs credit across all five sections', async ({
+test('Vastra branding, simple page help and KotaLabs credit across all six sections', async ({
   page,
 }) => {
   await setup(page);
@@ -16,16 +16,18 @@ test('Vastra branding, simple page help and KotaLabs credit across all five sect
     ['New Order', 'New Order'],
     ['Create Bill', 'Create Bill'],
     ['Reports', 'Reports'],
+    ['Expenses', 'Daily expenses'],
   ];
   for (const width of [1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [tab, heading] of pages) {
       await page.getByRole('navigation').getByRole('button', { name: tab, exact: true }).click();
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await expect(page.getByRole('navigation').getByRole('button')).toHaveCount(5);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `${tab} at ${width}px`,
+      ).toBe(true);
+      await expect(page.getByRole('navigation').getByRole('button')).toHaveCount(6);
     }
   }
 });

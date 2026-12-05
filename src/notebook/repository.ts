@@ -17,7 +17,8 @@ import {
 } from './cache';
 import { createClient } from '@supabase/supabase-js';
 import type { Customer, Measurement, Order, Bill, BillItem, ReportRow, Person } from './model';
-import { validateCustomer, dateToday } from './model';
+import type { Expense, Finance } from './model';
+import { expenseValue, validateCustomer, dateToday } from './model';
 const env = import.meta.env;
 export const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY);
 export const supabase = configured
@@ -216,6 +217,7 @@ export async function createBill(
       ['history', 'bills', customerId],
       ['history', 'orders', customerId],
       ['report'],
+      ['finance'],
     ]);
   }
   return result;
@@ -537,4 +539,39 @@ export async function photoBlob(id: string, kind: 'measurements' | 'designs' = '
   // Admin inspection must ALWAYS hit the audited authorization RPC through the Worker.
   if (status.is_admin) return loadPhotoBlob(id, kind);
   return cachedRead(['photo', kind, id], () => loadPhotoBlob(id, kind), PHOTO_TTL);
+}
+
+export const financeOptions = () => {
+  const month = dateToday().slice(0, 7) + '-01';
+  return readOptions(
+    ['finance', month],
+    async () => checked(await client().rpc('notebook_finance', { p_month: month })) as Finance,
+  );
+};
+export const expenseOptions = (page = 0) =>
+  readOptions(['expenses', page], async () => {
+    const result = await client()
+      .from('expenses')
+      .select('*', { count: 'exact' })
+      .order('expense_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(page * 25, page * 25 + 24);
+    checked(result);
+    return { rows: result.data as Expense[], count: result.count || 0 };
+  });
+export async function saveExpense(id: string, date: string, amount: string, note: string) {
+  const value = expenseValue(date, amount, note);
+  await requireShopAccess();
+  const identity = cacheOwner();
+  const result = checked(
+    await client().rpc('save_notebook_expense', {
+      p_id: id,
+      p_date: value.date,
+      p_amount: value.amount,
+      p_note: value.note,
+    }),
+  ) as Expense;
+  if (identity === cacheOwner()) invalidateAfterWrite([['expenses'], ['finance']]);
+  return result;
 }

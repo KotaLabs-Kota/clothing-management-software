@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
-import { dateToday, safeCSV, money, type ReportRow } from './model';
+import { dateToday, safeCSV, money, reportTotal, type ReportRow } from './model';
 import * as api from './repository';
 import { reportPDF, reportTableRows } from './reportPDF';
 import { saveFile } from './media';
@@ -100,7 +100,7 @@ export default function Reports() {
                         throw new Error(
                           'For a readable PDF, choose a shorter date range (up to 2,000 records). CSV supports larger reports.',
                         );
-                      saveFile(
+                      await saveFile(
                         await reportPDF(rows, start, end),
                         `Vastra-report-${start}-${end}.pdf`,
                       );
@@ -117,8 +117,8 @@ export default function Reports() {
                     saveFile(
                       new Blob(
                         [
-                          safeCSV(
-                            rows.map((r) => ({
+                          safeCSV([
+                            ...rows.map((r) => ({
                               'Record type': r.kind,
                               'Customer name': r.customer,
                               'Mobile number': r.mobile,
@@ -131,7 +131,20 @@ export default function Reports() {
                               'Advance INR': (r.advance / 100).toFixed(2),
                               'Balance INR': (r.balance / 100).toFixed(2),
                             })),
-                          ),
+                            {
+                              'Record type': 'Total',
+                              'Customer name': '',
+                              'Mobile number': '',
+                              'Customer ID': '',
+                              'Activity date': '',
+                              'Order date': '',
+                              'Bill number': '',
+                              'Work descriptions': '',
+                              'Total INR': (reportTotal(rows) / 100).toFixed(2),
+                              'Advance INR': '',
+                              'Balance INR': '',
+                            },
+                          ]),
                         ],
                         { type: 'text/csv;charset=utf-8' },
                       ),

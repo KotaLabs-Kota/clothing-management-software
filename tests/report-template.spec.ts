@@ -57,7 +57,8 @@ test('PDF report has four compact columns, real order IDs and repeated headers a
       1,
     );
   }
-  expect(drawn.filter((line) => line.text === '₹2,500.00')).toHaveLength(1);
+  expect(drawn.filter((line) => line.text === '₹2,500.00')).toHaveLength(2);
+  expect(drawn.filter((line) => line.text === 'Total')).toHaveLength(1);
   expect(drawn.filter((line) => line.text === '—')).toHaveLength(39);
   const text = drawn.map((line) => line.text).join('\n');
   expect(text).not.toMatch(

@@ -86,3 +86,29 @@ Do not mark real-device or deployed-service tests passed because automated mocks
 Applied to `hlesckaokwqsotbflrfr` as migration **20261201092825 / notebook_one_bill_per_order**; do not rerun there. New linked bills lock their parent order row and reject a second bill with a different ID for that same order. Existing bills/items are never deleted or rewritten. Standalone bills with no linked order remain allowed; the app cannot infer which job such a bill covers.
 
 Create Bill loads bill status with each order page, marks billed orders **Done — View bill**, and opens the saved document rather than an editable duplicate. If a stale list races another device, a duplicate rejection triggers a fresh owner/customer/order-scoped lookup of the original bill and opens it. If historical duplicates exist, the list opens the earliest saved bill deterministically; all originals stay accessible in the customer Bills history. Saving a new bill invalidates both bill and order history caches. No Cloudflare Worker update is needed.
+
+## Daily expenses and monthly profit (new PR — migration pending)
+
+Before deploying the expenses UI, apply **only** the new additive migration
+`supabase/migrations/20261201092826_notebook_expenses.sql` once through the
+normal Supabase migration process. It adds the private `expenses` table,
+`save_notebook_expense` and `notebook_finance` RPCs. This migration has not been
+applied to production by this change. Do not reapply the older migrations.
+No Worker changes, credentials or new environment settings are needed.
+
+- Expenses have just date, positive amount, and an optional note. Money is stored
+  as integer paise. Saves use a stable request UUID so a retry does not add twice.
+- Owner RLS, restrictive pause/admin policies and server checks protect reads,
+  aggregates and writes. There is no client edit/delete permission.
+- Dashboard month means the browser's current calendar month. **Total stitching**
+  is the sum of final bill totals (after discount) by bill date, including unpaid
+  amounts and standalone bills. It is billed income, not cash collected.
+  **Total expenses** uses expense date; **Profit** is income minus expenses and
+  may be negative. Totals are server aggregates, not page-sized client sums.
+- The Expenses screen lists saved expenses in pages of 25, with all recorded
+  month-wise expense totals below, newest month first.
+- PDF reports finish with a total of billed prices across the selected report,
+  not only the visible page. Unbilled orders add nothing to this total. Detailed
+  CSV downloads also finish with a Total row in the Total INR column.
+- Ship the migration before merging/deploying the frontend. Existing customer,
+  order, photo and bill records are not rewritten or deleted.
