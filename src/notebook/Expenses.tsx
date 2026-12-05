@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { Button, ErrorBox, Field } from '../components/ui';
-import { dateToday, money } from './model';
+import { Button, ErrorBox, Field, Modal } from '../components/ui';
+import { dateToday, money, type Expense } from './model';
 import * as api from './repository';
 
 export default function Expenses({
@@ -18,8 +18,20 @@ export default function Expenses({
     [error, setError] = useState(''),
     [saved, setSaved] = useState(false),
     [page, setPage] = useState(0);
+  const [editing, setEditing] = useState<Expense>(),
+    [editAmount, setEditAmount] = useState(''),
+    [editBusy, setEditBusy] = useState(false),
+    [editError, setEditError] = useState(''),
+    [updated, setUpdated] = useState(false);
   const request = useRef(crypto.randomUUID());
-  const dirty = !!amount || !!note || date !== dateToday();
+  const editDirty = !!editing && editAmount !== (editing.amount / 100).toFixed(2);
+  const dirty = !!amount || !!note || date !== dateToday() || editDirty;
+  function closeEdit() {
+    if (!editBusy) {
+      setEditing(undefined);
+      setEditError('');
+    }
+  }
   const list = useQuery({ ...api.expenseOptions(page), enabled: active });
   const finance = useQuery({ ...api.financeOptions(), enabled: active });
   useEffect(() => {
@@ -33,13 +45,16 @@ export default function Expenses({
   }, [dirty]);
   useImperativeHandle(resetRef, () => ({
     reset() {
-      if (busy || (dirty && !confirm('Discard this unsaved expense?'))) return false;
+      if (busy || editBusy || (dirty && !confirm('Discard this unsaved expense?'))) return false;
       setDate(dateToday());
       setAmount('');
       setNote('');
       setPage(0);
       setError('');
       setSaved(false);
+      setEditing(undefined);
+      setEditError('');
+      setUpdated(false);
       request.current = crypto.randomUUID();
       return true;
     },
@@ -61,6 +76,7 @@ export default function Expenses({
             setBusy(true);
             setError('');
             setSaved(false);
+            setUpdated(false);
             try {
               await api.saveExpense(request.current, date, amount, note);
               request.current = crypto.randomUUID();
@@ -76,7 +92,7 @@ export default function Expenses({
             }
           }}
         >
-          <fieldset disabled={busy} className="nb-form">
+          <fieldset disabled={busy || !!editing} className="nb-form">
             <div className="nb-two">
               <Field label="Expense date">
                 <input
@@ -124,6 +140,7 @@ export default function Expenses({
       </section>
       <section className="nb-panel">
         <h2>Saved expenses</h2>
+        {updated && <p role="status">Expense amount updated.</p>}
         <ErrorBox error={list.error?.message || ''} />
         {list.isPending && <p>Loading expenses…</p>}
         {list.isError && (
@@ -140,6 +157,7 @@ export default function Expenses({
                     <th>Date</th>
                     <th>Amount</th>
                     <th>Note</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -148,6 +166,20 @@ export default function Expenses({
                       <td>{row.expense_date}</td>
                       <td>{money(row.amount)}</td>
                       <td className="nb-expense-note">{row.note || '—'}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          disabled={busy || editBusy}
+                          onClick={() => {
+                            setEditing(row);
+                            setEditAmount((row.amount / 100).toFixed(2));
+                            setEditError('');
+                            setUpdated(false);
+                          }}
+                        >
+                          Edit amount
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -174,6 +206,52 @@ export default function Expenses({
           </>
         )}
       </section>
+      {editing && active && (
+        <Modal title="Edit expense amount" onClose={closeEdit}>
+          <p>
+            {editing.expense_date} · {editing.note || 'No note'}
+          </p>
+          <form
+            className="nb-form"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              if (editBusy) return;
+              setEditBusy(true);
+              setEditError('');
+              try {
+                await api.updateExpenseAmount(editing, editAmount);
+                setEditing(undefined);
+                setSaved(false);
+                setUpdated(true);
+              } catch (e) {
+                setEditError((e as Error).message);
+              } finally {
+                setEditBusy(false);
+              }
+            }}
+          >
+            <Field label="New expense amount (₹)">
+              <input
+                autoFocus
+                required
+                inputMode="decimal"
+                disabled={editBusy}
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+              />
+            </Field>
+            <ErrorBox error={editError} />
+            <div className="nb-actions">
+              <Button type="submit" loading={editBusy} disabled={!editDirty}>
+                Save changes
+              </Button>
+              <Button type="button" variant="secondary" disabled={editBusy} onClick={closeEdit}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       <section className="nb-panel">
         <h2>Month-wise expenses</h2>
         <ErrorBox error={finance.error?.message || ''} />

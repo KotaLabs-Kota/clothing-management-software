@@ -29,6 +29,7 @@ beforeAll(async () => {
     '20261130122255_notebook_initial_schema.sql',
     '20261130161615_notebook_admin.sql',
     '20261205133030_notebook_expenses.sql',
+    '20261205134758_notebook_edit_expense_amount.sql',
   ])
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   await db.exec(`insert into notebook_private.admins(user_id) values('${ADMIN}')`);
@@ -51,6 +52,39 @@ beforeEach(async () => {
 });
 afterAll(() => db.close());
 describe('expense migration and monthly finance', () => {
+  it('edits only the amount, retries safely and rejects stale or cross-owner edits', async () => {
+    await save(E, '2026-11-28', 10000, 'Thread');
+    const edit = (amount: number, expected = 10000) =>
+      db.query<{ result: any }>(
+        'select to_jsonb(update_notebook_expense_amount($1,$2,$3)) as result',
+        [E, amount, expected],
+      );
+    const before = (await db.query<{ result: any }>('select to_jsonb(e) as result from expenses e'))
+      .rows[0].result;
+    const after = (await edit(15000)).rows[0].result;
+    expect(after).toEqual({ ...before, amount: 15000 });
+    await edit(15000); // Lost response retry must not apply another change.
+    expect((await finance()).expenses).toBe(15000);
+    expect((await finance()).profit).toBe(75000);
+    await expect(edit(17000)).rejects.toThrow(/another device/);
+    await actor(B);
+    await expect(edit(20000, 15000)).rejects.toThrow(/not found/);
+    await actor(A);
+    for (const amount of [0, -1, 1000000000])
+      await expect(edit(amount, 15000)).rejects.toThrow(/greater than zero/);
+    await expect(
+      db.query('select update_notebook_expense_amount($1,null,15000)', [E]),
+    ).rejects.toThrow(/greater than zero/);
+    await actor(ADMIN);
+    await expect(edit(20000, 15000)).rejects.toThrow(/read-only/);
+    await actor('', 'anon');
+    await expect(edit(20000, 15000)).rejects.toThrow(/permission denied/);
+    await actor('', 'postgres');
+    await db.exec('update notebook_private.control set paused=true');
+    await actor(A);
+    await expect(edit(20000, 15000)).rejects.toThrow(/paused/);
+  });
+
   it('saves once on retry, trims notes, rejects changed retries and cross-owner collisions', async () => {
     await save(E, '2026-11-28', 10000, ' Thread ');
     await save(E, '2026-11-28', 10000, 'Thread');

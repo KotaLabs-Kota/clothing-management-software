@@ -18,7 +18,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import type { Customer, Measurement, Order, Bill, BillItem, ReportRow, Person } from './model';
 import type { Expense, Finance } from './model';
-import { expenseValue, validateCustomer, dateToday } from './model';
+import { expenseValue, paise, validateCustomer, dateToday } from './model';
 const env = import.meta.env;
 export const configured = Boolean(env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY);
 export const supabase = configured
@@ -574,4 +574,20 @@ export async function saveExpense(id: string, date: string, amount: string, note
   ) as Expense;
   if (identity === cacheOwner()) invalidateAfterWrite([['expenses'], ['finance']]);
   return result;
+}
+
+export async function updateExpenseAmount(expense: Expense, amount: string) {
+  const value = paise(amount);
+  if (value <= 0) throw new Error('Enter an expense amount greater than zero.');
+  await requireShopAccess();
+  const identity = cacheOwner();
+  const response = await client().rpc('update_notebook_expense_amount', {
+    p_id: expense.id,
+    p_amount: value,
+    p_expected_amount: expense.amount,
+  });
+  // Refresh stale lists so closing and reopening the edit dialog loads the new amount.
+  if (identity === cacheOwner() && (!response.error || response.error.code === '40001'))
+    invalidateAfterWrite([['expenses'], ['finance']]);
+  return checked(response) as Expense;
 }

@@ -158,6 +158,26 @@ export async function setup(
       });
       return;
     }
+    if (path === 'update_notebook_expense_amount') {
+      const row = store.expenses.find((e) => e.id === body.p_id);
+      if (!row) {
+        await send({ message: 'Expense not found. Reopen the expense list.' }, 400);
+        return;
+      }
+      if (row.amount !== body.p_amount && row.amount !== body.p_expected_amount) {
+        await send(
+          {
+            message: 'This expense changed on another device. Reopen it before editing.',
+            code: '40001',
+          },
+          409,
+        );
+        return;
+      }
+      row.amount = body.p_amount;
+      await send(row);
+      return;
+    }
     if (path === 'save_notebook_expense') {
       let row = store.expenses.find((e) => e.id === body.p_id);
       if (!row) {

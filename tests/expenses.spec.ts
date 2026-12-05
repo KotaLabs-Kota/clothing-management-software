@@ -115,3 +115,101 @@ test('saving a bill refreshes the cached monthly income cards', async ({ page })
   await nav(page, 'Dashboard').click();
   await expect(cards).toContainText('₹450.00');
 });
+
+test('Edit amount supports cancel and validation, preserves date/note, and refreshes monthly totals and profit', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  const today = new Date().toLocaleDateString('en-CA');
+  store.expenses.push(
+    {
+      id: 'edit-me',
+      expense_date: today,
+      amount: 50000,
+      note: 'Tailor advance',
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: 'keep-me',
+      expense_date: today,
+      amount: 10000,
+      note: 'Thread',
+      created_at: new Date().toISOString(),
+    },
+  );
+  await page.goto('/');
+  const cards = page.getByRole('region', { name: 'This month’s money' });
+  await expect(cards).toContainText('₹600.00');
+  await nav(page, 'Expenses').click();
+  const row = page.getByRole('row').filter({ hasText: 'Tailor advance' });
+  await row.getByRole('button', { name: 'Edit amount', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit expense amount', exact: true });
+  await expect(modal.getByLabel('New expense amount (₹)', { exact: true })).toHaveValue('500.00');
+  await modal.getByLabel('New expense amount (₹)', { exact: true }).fill('700');
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  expect(store.expenses[0].amount).toBe(50000);
+  await row.getByRole('button', { name: 'Edit amount', exact: true }).click();
+  await modal.getByLabel('New expense amount (₹)', { exact: true }).fill('0');
+  await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(modal.getByRole('alert')).toContainText('greater than zero');
+  expect(store.expenses[0].amount).toBe(50000);
+  await modal.getByLabel('New expense amount (₹)', { exact: true }).fill('700');
+  await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByText('Expense amount updated.', { exact: true })).toBeVisible();
+  await expect(row).toContainText('₹700.00');
+  expect(store.expenses).toHaveLength(2);
+  expect(store.expenses[0]).toMatchObject({
+    id: 'edit-me',
+    expense_date: today,
+    amount: 70000,
+    note: 'Tailor advance',
+  });
+  expect(store.expenses[1].amount).toBe(10000);
+  await expect(page.getByRole('cell', { name: '₹800.00', exact: true })).toBeVisible();
+  await nav(page, 'Dashboard').click();
+  await expect(cards).toContainText('₹800.00');
+  await expect(cards).toContainText('₹-800.00');
+});
+
+test('failed amount edit keeps input for retry and stale edits do not overwrite another device', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  store.expenses.push({
+    id: 'edit-me',
+    expense_date: new Date().toLocaleDateString('en-CA'),
+    amount: 50000,
+    note: 'Tailor advance',
+  });
+  let first = true;
+  await page.route('**/rest/v1/rpc/update_notebook_expense_amount', async (route) => {
+    if (first) {
+      first = false;
+      await route.abort();
+    } else await route.fallback();
+  });
+  await page.goto('/#Expenses');
+  await page.getByRole('button', { name: 'Edit amount', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit expense amount', exact: true });
+  await modal.getByLabel('New expense amount (₹)', { exact: true }).fill('650');
+  await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(modal.getByRole('alert')).toBeVisible();
+  await expect(modal.getByLabel('New expense amount (₹)', { exact: true })).toHaveValue('650');
+  expect(store.expenses[0].amount).toBe(50000);
+  store.expenses[0].amount = 60000;
+  await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(modal.getByRole('alert')).toContainText('another device');
+  expect(store.expenses[0].amount).toBe(60000);
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Tailor advance' })).toContainText(
+    '₹600.00',
+  );
+  await page.getByRole('button', { name: 'Edit amount', exact: true }).click();
+  await expect(modal.getByLabel('New expense amount (₹)', { exact: true })).toHaveValue('600.00');
+  await modal.getByLabel('New expense amount (₹)', { exact: true }).fill('650');
+  await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  expect(store.expenses[0].amount).toBe(65000);
+});

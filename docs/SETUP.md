@@ -105,7 +105,8 @@ access and direct client expense inserts are denied.
 - Expenses have just date, positive amount, and an optional note. Money is stored
   as integer paise. Saves use a stable request UUID so a retry does not add twice.
 - Owner RLS, restrictive pause/admin policies and server checks protect reads,
-  aggregates and writes. There is no client edit/delete permission.
+  aggregates and writes. There is no direct client update/delete permission;
+  amount edits use the guarded RPC described below.
 - Dashboard month means the browser's current calendar month. **Total stitching**
   is the sum of final bill totals (after discount) by bill date, including unpaid
   amounts and standalone bills. It is billed income, not cash collected.
@@ -118,3 +119,23 @@ access and direct client expense inserts are denied.
   CSV downloads also finish with a Total row in the Total INR column.
 - The live database is ready for the frontend. Existing customer,
   order, photo and bill records are not rewritten or deleted.
+
+### Edit expense amount (migration applied)
+
+`20261205134758_notebook_edit_expense_amount.sql` is applied live as
+**20261205134758** (`notebook_edit_expense_amount`). Do not reapply it.
+It adds only `update_notebook_expense_amount(uuid,bigint,bigint)`, with
+execution granted to authenticated users only. Direct table updates/deletes
+remain denied. No Worker changes are needed.
+
+Each saved expense has **Edit amount**, **Save changes** and **Cancel**. Only
+amount changes; date/note/owner/record identity stay unchanged. Amounts must be
+positive integer paise within the existing range. Server checks enforce owner,
+shop pause and read-only admin rules. A row lock and expected old amount prevent
+silently overwriting a newer edit; retrying the same successful edit is safe.
+Stale edits refresh the list so reopening uses the latest amount. Saving refreshes
+expense pages, month-wise totals and dashboard profit; Cancel makes no write.
+
+Live setup verification: 2 existing expenses totalling 60,000 paise (₹600) stayed
+byte-for-byte unchanged; no live edit test was performed. The existing customer
+and bill were untouched. API schema reload notified.
