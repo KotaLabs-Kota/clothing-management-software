@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { setCacheOwner } from './notebook/cache';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   BookOpen,
@@ -158,19 +158,19 @@ function Login({ error: initial }: { error: string }) {
         }}
       >
         <span className="nb-login-mark">
-          <Scissors size={30} />
+          <img src="/vastra-wordmark.svg" alt="Vastra" />
         </span>
         <span className="nb-eyebrow">
-          {privateAdminRoute() ? 'RESTRICTED ACCESS' : 'YOUR EVERYDAY TAILORING COMPANION'}
+          {privateAdminRoute() ? 'RESTRICTED ACCESS' : 'VASTRA · SHOP SIGN IN'}
         </span>
         <h1>
-          {privateAdminRoute() ? 'Administrator sign-in' : 'Welcome to KotaLabs'}
+          {privateAdminRoute() ? 'Administrator sign-in' : 'Welcome to Vastra'}
           <span className="nb-brand-dot">.</span>
         </h1>
         <p>
           {privateAdminRoute()
-            ? 'Sign in with your provisioned administrator account.'
-            : 'Good to see you. Sign in to open your shop notebook.'}
+            ? 'Sign in with your administrator account.'
+            : 'Sign in to see your customers, orders and bills.'}
         </p>
         <ErrorBox error={error} />
         <Field label="Email">
@@ -194,9 +194,10 @@ function Login({ error: initial }: { error: string }) {
         <Button type="submit" loading={busy}>
           Sign in
         </Button>
-        <p>
-          Accounts and password resets are managed by the shop owner. There is no public sign-up.
-        </p>
+        <small className="vastra-credit">
+          Designed by <b>KotaLabs</b>
+        </small>
+        <p>Need an account or forgot your password? Ask the shop owner.</p>
       </form>
     </div>
   );
@@ -209,7 +210,10 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
     [orderSeed, setOrderSeed] = useState<Customer>(),
     [billSeed, setBillSeed] = useState<Customer>(),
     [orderKey, setOrderKey] = useState(0),
-    [billKey, setBillKey] = useState(0);
+    [billKey, setBillKey] = useState(0),
+    [sectionKey, setSectionKey] = useState(0);
+  const orderReset = useRef<{ reset: () => boolean } | null>(null);
+  const billReset = useRef<{ reset: () => boolean } | null>(null);
   const { needRefresh, updateServiceWorker } = updates;
   useEffect(() => {
     const change = () => {
@@ -238,6 +242,28 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
   function go(page: Page, id?: string) {
     location.hash = encodeURIComponent(page) + (id ? '/' + id : '');
     setCurrent({ page, id });
+    setError('');
+    window.scrollTo(0, 0);
+  }
+  function openSection(page: Page) {
+    // Switching sections keeps drafts. Tapping the current section starts it over.
+    if (page === current.page) {
+      // A photo dialog may have its own upload/preparation in progress.
+      if (document.querySelector('main [role="dialog"] .spin')) return;
+      if (page === 'Create Bill') {
+        if (!billReset.current?.reset()) return;
+      } else if (page === 'New Order') {
+        if (!orderReset.current?.reset()) return;
+      } else {
+        const form = document.querySelector(
+          'main [role="dialog"] input, main [role="dialog"] textarea',
+        );
+        if (form && !confirm('Return to the start of this section? Unsaved changes will be lost.'))
+          return;
+        setSectionKey((k) => k + 1);
+      }
+    }
+    go(page);
   }
   function startOrder(c?: Customer) {
     if (c && !confirm(`Start an order for ${c.name}? Any unfinished order draft will be replaced.`))
@@ -256,14 +282,16 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
   return (
     <div className="notebook">
       <header className="nb-header">
-        <a href="#Dashboard" aria-label="KotaLabs dashboard">
-          <span className="nb-brand-mark">
-            <Scissors size={25} strokeWidth={1.7} />
-          </span>
-          <span>
-            KotaLabs<span className="nb-brand-dot">.</span>
-            <small>Your tailoring companion</small>
-          </span>
+        <a
+          href="#Dashboard"
+          aria-label="Vastra dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            openSection('Dashboard');
+          }}
+        >
+          <img className="vastra-header-logo" src="/vastra-wordmark.svg" alt="Vastra" />
+          <span className="vastra-header-caption">Your shop, in one place</span>
         </a>
         {signedIn && (
           <Button
@@ -285,7 +313,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
           <button
             key={p.name}
             aria-current={current.page === p.name ? 'page' : undefined}
-            onClick={() => go(p.name)}
+            onClick={() => openSection(p.name)}
           >
             <p.icon size={21} />
             <span>{p.name}</span>
@@ -332,6 +360,7 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
         <ErrorBox error={error} />
         {current.page === 'Dashboard' && (
           <Dashboard
+            key={sectionKey}
             open={(c) => go('Customers', c.id)}
             newOrder={() => go('New Order')}
             newBill={() => go('Create Bill')}
@@ -363,18 +392,19 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
                   <Users size={27} />
                 </span>
                 <div>
-                  <span className="nb-eyebrow">FAMILIAR FACES, ALL IN ONE PLACE</span>
+                  <span className="nb-eyebrow">YOUR CUSTOMER BOOK</span>
                   <h1>Customers</h1>
-                  <p>A little book of your customers, their measurements and their stories.</p>
+                  <p>Find a customer, view photos or check past orders.</p>
                 </div>
               </div>
               <section className="nb-panel">
-                <CustomerPicker onPick={(c) => go('Customers', c.id)} />
+                <CustomerPicker key={sectionKey} onPick={(c) => go('Customers', c.id)} />
               </section>
             </>
           ))}
         <div hidden={current.page !== 'New Order'}>
           <NewOrder
+            resetRef={orderReset}
             key={orderKey}
             initial={orderSeed}
             active={current.page === 'New Order'}
@@ -383,17 +413,20 @@ function Workspace({ signedIn, updates }: { signedIn: boolean; updates: AppUpdat
         </div>
         <div hidden={current.page !== 'Create Bill'}>
           <Billing
+            resetRef={billReset}
             key={billKey}
             initial={billSeed}
             active={current.page === 'Create Bill'}
             onFresh={() => startBill()}
           />
         </div>
-        {current.page === 'Reports' && <Reports />}
+        {current.page === 'Reports' && <Reports key={sectionKey} />}
       </main>
       <footer className="nb-footer">
-        <Scissors size={16} aria-hidden="true" /> Made for your everyday stitching.
-        <span>Private records · Photo history kept · Selected designs saved with orders</span>
+        <span>Vastra · Made for your daily work</span>
+        <span className="vastra-credit">
+          Designed by <b>KotaLabs</b>
+        </span>
       </footer>
     </div>
   );
@@ -423,82 +456,26 @@ function Dashboard({
       <section className="nb-welcome" aria-labelledby="welcome-heading">
         <div className="nb-welcome-copy">
           <span className="nb-eyebrow">
-            <span /> A LITTLE MORE ORGANISED, EVERY DAY
+            <span /> WELCOME TO VASTRA
           </span>
-          <h1 id="welcome-heading">Your shop notebook</h1>
+          <h1 id="welcome-heading">Your shop, at a glance</h1>
           <p>
-            More time for the craft.
+            Customers, photos, orders and bills.
             <br />
-            Less time looking for the details.
+            Everything you need for today.
           </p>
           <div className="nb-welcome-tags">
             <span>
-              <BookOpen size={16} /> Customers to remember
+              <BookOpen size={16} /> Customer details
             </span>
             <span>
-              <Scissors size={16} /> Orders made simple
+              <Scissors size={16} /> Easy order keeping
             </span>
           </div>
         </div>
         <div className="nb-welcome-art" aria-hidden="true">
-          <svg viewBox="0 0 340 220" fill="none">
-            <circle cx="183" cy="113" r="97" fill="#c8e4d9" />
-            <path
-              d="M18 163C72 196 86 129 52 125C20 123 65 218 145 184M242 34C296 8 329 57 296 73C270 84 259 42 321 112"
-              stroke="#6b9b88"
-              strokeWidth="2"
-              strokeDasharray="5 6"
-              strokeLinecap="round"
-            />
-            <g transform="rotate(-8 176 110)">
-              <rect x="105" y="31" width="133" height="168" rx="12" fill="#85b7a1" />
-              <rect x="98" y="24" width="133" height="168" rx="12" fill="#fffdf6" />
-              <path d="M120 24V192" stroke="#e5c4a7" strokeWidth="2" />
-              <path
-                d="M139 65H207M139 85H193M139 121H207M139 141H198M139 161H177"
-                stroke="#d4ddd3"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-              <rect x="138" y="43" width="40" height="6" rx="3" fill="#377a66" />
-              <path
-                d="M140 100L145 105L154 95"
-                stroke="#377a66"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M91 48H107M91 77H107M91 106H107M91 135H107M91 164H107"
-                stroke="#d49d70"
-                strokeWidth="5"
-                strokeLinecap="round"
-              />
-            </g>
-            <g transform="rotate(23 251 121)">
-              <rect x="245" y="65" width="13" height="107" rx="4" fill="#db9870" />
-              <path d="M245 158L251.5 177L258 158" fill="#f0d7b5" />
-              <path d="M249 169L251.5 177L254 169" fill="#315b50" />
-              <path d="M245 77H258" stroke="#f9d9bd" strokeWidth="5" />
-            </g>
-            <circle cx="77" cy="66" r="24" fill="#f6d6b5" />
-            <path
-              d="M67 66L74 73L88 59"
-              stroke="#89512b"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="287" cy="169" r="27" fill="#fff5df" />
-            <path
-              d="M274 169H300M287 156V182"
-              stroke="#9b7041"
-              strokeWidth="2"
-              strokeDasharray="3 3"
-            />
-            <circle cx="287" cy="169" r="17" stroke="#d9bc91" strokeWidth="2" />
-          </svg>
-          <span className="nb-art-caption">Every detail, in good hands.</span>
+          <img src="/vastra-wordmark.svg" alt="" />
+          <span className="nb-art-caption">Made with care. Stitched for you.</span>
         </div>
       </section>
       <div className="nb-section-title">
@@ -522,32 +499,32 @@ function Dashboard({
             icon: Users,
             action: customers,
             tone: 'sage',
-            hint: 'Find a familiar face',
-            detail: 'Photos, orders & history',
+            hint: 'Find or add a customer',
+            detail: 'Phone numbers, photos & past orders',
           },
           {
             name: 'New Order',
             icon: Scissors,
             action: newOrder,
             tone: 'peach',
-            hint: 'Bring an idea to life',
-            detail: 'Measurements & instructions',
+            hint: 'Save a new order',
+            detail: 'Choose photos & add work notes',
           },
           {
             name: 'Create Bill',
             icon: ReceiptText,
             action: newBill,
             tone: 'lavender',
-            hint: 'Wrap up the details',
-            detail: 'Itemised bills & payments',
+            hint: 'Make a customer bill',
+            detail: 'Add prices & see the amount left',
           },
           {
             name: 'Reports',
             icon: FileDown,
             action: reports,
             tone: 'sand',
-            hint: 'See it all together',
-            detail: 'Date-wise PDF & CSV',
+            hint: 'Check your shop records',
+            detail: 'Choose dates, view & download',
           },
         ].map((a) => (
           <button
@@ -586,7 +563,7 @@ function Dashboard({
             <Users size={22} />
           </span>
           <span className="nb-stat-label">
-            Total customers<small>Your growing customer book</small>
+            Total customers<small>Saved in your shop</small>
           </span>
           <b>{data?.count ?? '—'}</b>
         </div>
@@ -595,7 +572,7 @@ function Dashboard({
             <Scissors size={22} />
           </span>
           <span className="nb-stat-label">
-            Today’s orders<small>A little look at today</small>
+            Today’s orders<small>Orders saved today</small>
           </span>
           <b>{data?.today ?? '—'}</b>
         </div>
@@ -677,14 +654,14 @@ function Dashboard({
                 {!api.configured
                   ? 'Ready for the next great fit'
                   : data
-                    ? 'A fresh start for today'
+                    ? 'No orders yet today'
                     : 'Checking today’s orders…'}
               </strong>
               <p>
                 {!api.configured
                   ? 'Once connected, the orders you save today will appear here.'
                   : data
-                    ? 'New orders will be right here when you save them.'
+                    ? 'Orders you save today will appear here.'
                     : 'Just gathering the details.'}
               </p>
             </div>

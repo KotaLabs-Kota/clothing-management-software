@@ -118,22 +118,6 @@ export async function saveCustomer(
   }
   return done(checked(r) as Customer, false);
 }
-export async function archiveCustomer(id: string) {
-  await requireShopAccess();
-  const identity = cacheOwner();
-  const row = checked(
-    await client()
-      .from('customers')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', id)
-      .select()
-      .single(),
-  ) as Customer;
-  if (identity === cacheOwner()) {
-    invalidateAfterWrite([['customers'], ['dashboard'], ['report']]);
-    seed(['customer', id], row);
-  }
-}
 async function loadHistory<T>(
   table: 'measurements' | 'orders' | 'bills',
   customerId: string,
@@ -141,7 +125,9 @@ async function loadHistory<T>(
 ) {
   let q = client()
     .from(table)
-    .select(table === 'bills' ? '*,bill_items(*)' : '*')
+    .select(
+      table === 'bills' ? '*,bill_items(*)' : table === 'orders' ? '*,bills(*,bill_items(*))' : '*',
+    )
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false });
   if (table === 'measurements') q = q.eq('upload_state', 'ready');
@@ -199,20 +185,38 @@ export async function createBill(
 ) {
   await requireShopAccess();
   const identity = cacheOwner();
-  const result = checked(
-    await client().rpc('save_notebook_bill', {
-      p_id: id,
-      p_customer: customerId,
-      p_order: orderId,
-      p_date: date,
-      p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
-      p_discount: discount,
-      p_advance: advance,
-    }),
-  ) as Bill;
+  const response = await client().rpc('save_notebook_bill', {
+    p_id: id,
+    p_customer: customerId,
+    p_order: orderId,
+    p_date: date,
+    p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
+    p_discount: discount,
+    p_advance: advance,
+  });
+  let result: Bill;
+  if (response.error?.code === '23505' && orderId) {
+    const rows = checked(
+      await client()
+        .from('bills')
+        .select('*,bill_items(*)')
+        .eq('customer_id', customerId)
+        .eq('order_id', orderId)
+        .order('created_at')
+        .order('id')
+        .limit(1),
+    ) as Bill[];
+    if (!rows.length)
+      throw new Error('This order may already have a bill. Reopen the order list to check.');
+    result = rows[0];
+  } else result = checked(response) as Bill;
   if (identity === cacheOwner()) {
     updateHistory('bills', customerId, { ...result, bill_items: result.bill_items || items });
-    invalidateAfterWrite([['history', 'bills', customerId], ['report']]);
+    invalidateAfterWrite([
+      ['history', 'bills', customerId],
+      ['history', 'orders', customerId],
+      ['report'],
+    ]);
   }
   return result;
 }
@@ -253,7 +257,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
   const [bills, orders, newCustomers] = await Promise.all([
     all(
       'bills',
-      '*,customers(name,phone,customer_code),orders(order_date),bill_items(description)',
+      '*,customers(name,phone,customer_code),orders(order_date,order_number),bill_items(description)',
       (q) => q.gte('bill_date', start).lte('bill_date', end),
     ),
     all('orders', '*,customers(name,phone,customer_code)', (q) =>
@@ -275,6 +279,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
   return [
     ...bills.map((b) => ({
       ...base(b.customers),
+      order_number: b.orders?.order_number || '',
       activity_date: b.bill_date,
       order_date: b.orders?.order_date || '',
       bill_number: b.bill_number,
@@ -288,6 +293,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
       .filter((o) => !billed.has(o.id))
       .map((o) => ({
         ...base(o.customers),
+        order_number: o.order_number,
         activity_date: o.order_date,
         order_date: o.order_date,
         bill_number: '',
@@ -301,6 +307,7 @@ async function loadReport(start: string, end: string): Promise<ReportRow[]> {
       .filter((c) => !active.has(c.id))
       .map((c) => ({
         ...base(c),
+        order_number: '',
         activity_date: c.created_at.slice(0, 10),
         order_date: '',
         bill_number: '',
@@ -510,7 +517,7 @@ export const historyOptions = <T>(
 ) => readOptions(['history', table, id, page], () => loadHistory<T>(table, id, page));
 export const dashboardOptions = () => readOptions(['dashboard', dateToday()], loadDashboard);
 export const reportOptions = (start: string, end: string) =>
-  readOptions(['report', start, end], () => loadReport(start, end));
+  readOptions(['report', 'table-v2', start, end], () => loadReport(start, end));
 export const designsOptions = (id: string, page = 0) =>
   readOptions(['designs', id, page], () => loadOrderDesigns(id, page));
 export const customers = (search = '', page = 0, archived = false) =>
@@ -522,7 +529,7 @@ export const history = <T>(table: 'measurements' | 'orders' | 'bills', id: strin
   cachedRead(['history', table, id, page], () => loadHistory<T>(table, id, page));
 export const dashboard = () => cachedRead(['dashboard', dateToday()], loadDashboard);
 export const report = (start: string, end: string) =>
-  cachedRead(['report', start, end], () => loadReport(start, end));
+  cachedRead(['report', 'table-v2', start, end], () => loadReport(start, end));
 export const orderDesigns = (id: string, page = 0) =>
   cachedRead(['designs', id, page], () => loadOrderDesigns(id, page));
 export async function photoBlob(id: string, kind: 'measurements' | 'designs' = 'measurements') {

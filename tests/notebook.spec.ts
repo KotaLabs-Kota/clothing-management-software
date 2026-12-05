@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { setup, notebookPhoto, customerId } from './notebook-fixture';
 const person = /Priya Sharma.*9876543210/;
-test('five-section navigation, duplicate prevention, edit and customer archive retain photo history', async ({
+test('five-section navigation, duplicate prevention and edit retain customers and photo history', async ({
   page,
 }) => {
   const store = await setup(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   if (process.env.NOTEBOOK_SCREENSHOTS)
     await page.screenshot({ path: 'artifacts/notebook-dashboard-tablet.png', fullPage: true });
   const nav = page.getByRole('navigation');
@@ -28,10 +28,12 @@ test('five-section navigation, duplicate prevention, edit and customer archive r
   await page.getByLabel('Full name', { exact: true }).fill('Priya Updated');
   await page.getByRole('button', { name: 'Save customer', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Priya Updated', exact: true })).toBeVisible();
-  page.once('dialog', (d) => d.accept());
-  await page.getByRole('button', { name: 'Delete customer', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
-  expect(store.customers[0].deleted_at).toBeTruthy();
+  await expect(page.getByRole('button', { name: /delete customer|archive customer/i })).toHaveCount(
+    0,
+  );
+  expect(store.customers[0].deleted_at).toBeFalsy();
+  await nav.getByRole('button', { name: 'Customers', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Priya Updated.*9876543210/ })).toBeVisible();
   expect(store.measurements).toHaveLength(1);
 });
 test('measurement gallery preview and replacement precede private upload; old photos stay', async ({
@@ -45,6 +47,8 @@ test('measurement gallery preview and replacement precede private upload; old ph
   await expect(page.getByAltText('Photograph preview before upload')).toBeVisible();
   expect(store.uploads).toHaveLength(0);
   await page.getByLabel('Choose measurement photograph', { exact: true }).setInputFiles(file);
+  // Wait for the replacement image to finish preparing before confirming readability.
+  await expect(page.getByRole('button', { name: 'Replace photograph', exact: true })).toBeEnabled();
   await page.getByLabel('I can read the notebook page clearly.').check();
   await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Add measurement photograph' })).toHaveCount(0);
@@ -87,6 +91,9 @@ test('order photo/canvas/notes/preview/Web-Share flow saves selected designs pri
   const shared = await page.evaluate(() => (window as any).shared);
   expect(shared.files).toHaveLength(2);
   expect(shared.text).toContain('Keep fitting slightly loose.');
+  expect(shared.text).toMatch(/^VASTRA — ORDER\n/);
+  expect(shared.text).toContain('Customer ID:');
+  expect(shared.text).not.toMatch(/Priya Sharma|9876543210|KOTALABS|Customer:|Mobile:/i);
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
   expect(store.uploads).toHaveLength(1);
@@ -107,6 +114,12 @@ test('skip design and show separate text/attachment fallback without delivery cl
   await expect(page.getByRole('alert')).toContainText('cannot share these attachments together');
   await page.getByText('If combined sharing is not supported', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Share text first', exact: true })).toBeVisible();
+  const message = await page
+    .getByRole('textbox', { name: 'Message to share', exact: true })
+    .inputValue();
+  expect(message).toMatch(/^VASTRA — ORDER\n/);
+  expect(message).toContain('Please follow the attached measurement photograph.');
+  expect(message).not.toMatch(/Priya Sharma|9876543210|KOTALABS|Customer:|Mobile:/i);
   await expect(
     page.getByRole('button', { name: 'Download attachment', exact: true }),
   ).toBeVisible();
@@ -468,31 +481,24 @@ test('old Worker blocks saving selected designs honestly before uploading or cre
   expect(store.orders).toHaveLength(0);
 });
 
-test('record and saved-design backup batches include persisted attachments', async ({ page }) => {
+test('Reports has no backup or older-record recovery controls and leaves data untouched', async ({
+  page,
+}) => {
   const store = await setup(page);
-  store.order_designs.push({
-    id: crypto.randomUUID(),
-    customer_id: customerId,
-    order_id: crypto.randomUUID(),
-    position: 0,
-    content_type: 'image/jpeg',
-    upload_state: 'ready',
-    created_at: new Date().toISOString(),
-  });
+  const original = JSON.stringify(store);
   await page.goto('/#Reports');
-  await page
-    .getByText('Keep a safe backup of shop records and photographs', { exact: true })
-    .click();
-  const records = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save all shop records', exact: true }).click();
-  const { default: JSZip } = await import('jszip');
-  const recordZip = await JSZip.loadAsync(await readFile((await (await records).path())!));
-  const data = JSON.parse(await recordZip.file('shop-records.data')!.async('string'));
-  expect(data.data.order_designs[0].id).toBe(store.order_designs[0].id);
-  const images = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save design batch 1 (up to 25)', exact: true }).click();
-  const imageZip = await JSZip.loadAsync(await readFile((await (await images).path())!));
-  expect(
-    Object.keys(imageZip.files).some((name) => name.endsWith(store.order_designs[0].id + '.jpg')),
-  ).toBe(true);
+  await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Start date')).toBeVisible();
+  await expect(page.getByLabel('End date')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show records', exact: true })).toBeVisible();
+  await expect(page.locator('main details')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', {
+      name: /backup|photo batch|design batch|older.*records|all shop records/i,
+    }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show records', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'PDF report', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'CSV report', exact: true })).toBeVisible();
+  expect(JSON.stringify(store)).toBe(original);
 });

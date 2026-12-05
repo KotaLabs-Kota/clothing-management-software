@@ -1,5 +1,5 @@
 import { useHistory } from './queries';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useImperativeHandle, type Ref } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Field, ErrorBox } from '../components/ui';
 import { CustomerPicker } from './Customers';
@@ -7,10 +7,12 @@ import { dateToday, paise, totals, money, type Customer, type Bill, type Order }
 import * as api from './repository';
 import { BillDocument } from './Documents';
 export default function Billing({
+  resetRef,
   initial,
   onFresh,
   active,
 }: {
+  resetRef?: Ref<{ reset: () => boolean }>;
   initial?: Customer;
   onFresh: () => void;
   active: boolean;
@@ -23,10 +25,32 @@ export default function Billing({
     [orderId, setOrderId] = useState(''),
     [page, setPage] = useState(0),
     [bill, setBill] = useState<Bill>(),
+    [existing, setExisting] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  function reset() {
+    if (busy) return false;
+    const changed =
+      customer ||
+      date !== dateToday() ||
+      discount !== '0' ||
+      advance !== '0' ||
+      items.length !== 1 ||
+      items[0].amount !== '' ||
+      items[0].description !== 'Stitching';
+    if (!bill && changed && !confirm('Discard this unsaved bill and start a new one?'))
+      return false;
+    onFresh();
+    return true;
+  }
+  useImperativeHandle(resetRef, () => ({ reset }));
   const request = useRef(crypto.randomUUID());
-  const orderQuery = useHistory<Order>('orders', customer?.id, page, active && !bill);
+  const orderQuery = useHistory<Order & { bills?: Bill[] }>(
+    'orders',
+    customer?.id,
+    page,
+    active && !bill,
+  );
   const orders = orderQuery.rows,
     hasMore = orderQuery.hasMore;
   useEffect(() => {
@@ -56,24 +80,22 @@ export default function Billing({
     <>
       <div className="nb-heading nb-page-intro">
         <div>
-          <span className="nb-eyebrow">THE FINISHING TOUCH</span>
+          <span className="nb-eyebrow">BILLS & PAYMENTS</span>
           <h1>Create Bill</h1>
-          <p>Work descriptions, prices and a clear remaining balance.</p>
+          <p>Add the work, price and payment. See how much is left to pay.</p>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            if (bill || !customer || confirm('Discard this unsaved bill and start a new one?'))
-              onFresh();
-          }}
-        >
+        <Button variant="secondary" disabled={busy} onClick={() => reset()}>
           New bill
         </Button>
       </div>
       <ErrorBox error={error || orderQuery.error} />
       {bill && customer ? (
         <section className="nb-panel">
-          <p role="status">Bill saved to your shop records.</p>
+          <p role="status">
+            {existing
+              ? 'This order is Done. Here is its saved bill.'
+              : 'Bill saved to your shop records.'}
+          </p>
           <BillDocument bill={bill} person={customer} />
         </section>
       ) : (
@@ -98,17 +120,17 @@ export default function Billing({
                     d = paise(discount || '0'),
                     a = paise(advance || '0');
                   totals(work, d, a);
-                  setBill(
-                    await api.createBill(
-                      request.current,
-                      customer.id,
-                      orderId || null,
-                      date,
-                      work,
-                      d,
-                      a,
-                    ),
+                  const saved = await api.createBill(
+                    request.current,
+                    customer.id,
+                    orderId || null,
+                    date,
+                    work,
+                    d,
+                    a,
                   );
+                  setExisting(saved.id !== request.current);
+                  setBill(saved);
                 } catch (e) {
                   setError((e as Error).message);
                 } finally {
@@ -129,19 +151,38 @@ export default function Billing({
                   />
                 </Field>
                 <Field label="Link an order (optional)">
-                  <select value={orderId} onChange={(e) => setOrderId(e.target.value)}>
+                  <select
+                    disabled={busy || orderQuery.loading || !!orderQuery.error}
+                    value={orderId}
+                    onChange={(e) => {
+                      const selected = orders.find((o) => o.id === e.target.value);
+                      const saved = selected?.bills
+                        ?.slice()
+                        .sort(
+                          (a, b) =>
+                            a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+                        )[0];
+                      if (saved) {
+                        setExisting(true);
+                        setBill(saved);
+                        setError('');
+                      } else setOrderId(e.target.value);
+                    }}
+                  >
                     <option value="">No linked order</option>
                     {orders.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.order_number} · {o.order_date}
+                        {o.bills?.length ? ' · Done — View bill' : ' · Not billed'}
                       </option>
                     ))}
                   </select>
                 </Field>
               </div>
               <p>
-                To keep designs visible when this bill is reopened, link the order containing those
-                saved designs. No linked order means no attached designs.
+                Choose an order to include its saved designs. Orders marked Done already have a
+                bill. Select Done to open that bill. You can still create a bill without linking an
+                order.
               </p>
               {hasMore && (
                 <Button
@@ -154,7 +195,7 @@ export default function Billing({
                 </Button>
               )}
               <fieldset disabled={busy} className="nb-bill-items">
-                <legend>Work items</legend>
+                <legend>Work items (up to 10)</legend>
                 {items.map((item, index) => (
                   <div className="nb-bill-item" key={index}>
                     <Field label={`Work description ${index + 1}`}>
@@ -200,7 +241,7 @@ export default function Billing({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={items.length >= 50}
+                  disabled={items.length >= 10}
                   onClick={() => setItems((rows) => [...rows, { description: '', amount: '' }])}
                 >
                   <Plus size={20} />
@@ -235,7 +276,11 @@ export default function Billing({
                 </span>
               </div>
               <p>Bill number is generated automatically when saved. Check amounts before saving.</p>
-              <Button type="submit" loading={busy}>
+              <Button
+                type="submit"
+                loading={busy}
+                disabled={orderQuery.loading || !!orderQuery.error}
+              >
                 Save bill & prepare PDF
               </Button>
             </form>

@@ -6,7 +6,7 @@ test('ordinary shop has no admin navigation and direct admin route denies access
 }) => {
   await setup(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   await expect(page.getByRole('link', { name: /admin/i })).toHaveCount(0);
   await page.goto('/#super-admin');
   await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
@@ -76,7 +76,7 @@ test('admin cannot pause before Worker verification; missing access service fail
 test('an already-open owner workspace reacts to pause and resume checks', async ({ page }) => {
   const store = await setup(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   store.access[0].paused = true;
   store.access[0].pause_reason = 'Maintenance in progress';
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -89,7 +89,7 @@ test('an already-open owner workspace reacts to pause and resume checks', async 
   store.access[0].paused = false;
   store.access[0].pause_reason = null;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
 });
 
 test('pause reason is plain text, wraps on mobile and contains no extra controls', async ({

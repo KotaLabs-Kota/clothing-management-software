@@ -14,7 +14,7 @@ test('navigation reuses lists, dashboard and photos; history tabs load only on d
   const photos = () =>
     requests.filter((url) => url.startsWith('https://photos.test/measurements/')).length;
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Priya Sharma/ }).first()).toBeVisible();
   expect(reads('customers')).toBe(1); // No duplicate count or hidden-form searches.
   expect(reads('measurements')).toBe(0);
@@ -43,7 +43,7 @@ test('navigation reuses lists, dashboard and photos; history tabs load only on d
   await page.getByRole('button', { name: 'Measurement photos', exact: true }).click();
   await expect(page.locator('.nb-photo-card img')).toBeVisible();
   await nav.getByRole('button', { name: 'Dashboard', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Your shop notebook' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your shop, at a glance' })).toBeVisible();
   expect(reads('orders')).toBe(ordersBefore + 1);
   await nav.getByRole('button', { name: 'Customers', exact: true }).click();
   await page.getByRole('button', { name: /Priya Sharma.*9876543210/ }).click();

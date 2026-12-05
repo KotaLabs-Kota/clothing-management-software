@@ -188,6 +188,10 @@ export async function setup(
     }
     if (path === 'save_notebook_bill') {
       let row = store.bills.find((b) => b.id === body.p_id);
+      if (!row && body.p_order && store.bills.some((b) => b.order_id === body.p_order)) {
+        await send({ code: '23505', message: 'This order already has a bill.' }, 409);
+        return;
+      }
       if (!row) {
         const subtotal = body.p_items.reduce((s: number, i: any) => s + i.amount, 0);
         row = {
@@ -258,6 +262,11 @@ export async function setup(
       filtered = filtered.map((r) => ({
         ...r,
         orders: store.orders.find((o) => o.id === r.order_id) || null,
+      }));
+    if (path === 'orders' && select.includes('bills('))
+      filtered = filtered.map((r) => ({
+        ...r,
+        bills: store.bills.filter((b) => b.order_id === r.id),
       }));
     const total = filtered.length;
     filtered = filtered.slice(

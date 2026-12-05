@@ -59,6 +59,7 @@ export type Bill = {
 };
 export type Person = { name: string; phone: string; customer_code: string };
 export type ReportRow = {
+  order_number: string;
   customer: string;
   mobile: string;
   customer_code: string;
@@ -89,7 +90,7 @@ export const money = (amount: number) =>
 export function totals(items: BillItem[], discount: number, advance: number) {
   if (
     !items.length ||
-    items.length > 50 ||
+    items.length > 10 ||
     items.some(
       (i) =>
         !i.description.trim() ||
@@ -99,7 +100,7 @@ export function totals(items: BillItem[], discount: number, advance: number) {
         i.amount > 999999999,
     )
   )
-    throw new Error('Add between 1 and 50 work items with valid amounts.');
+    throw new Error('Add between 1 and 10 work items with valid amounts.');
   const subtotal = items.reduce((s, i) => s + i.amount, 0);
   if (
     !Number.isSafeInteger(discount) ||
@@ -112,8 +113,12 @@ export function totals(items: BillItem[], discount: number, advance: number) {
     throw new Error('Discount cannot exceed the subtotal, and advance cannot exceed the total.');
   return { subtotal, total: subtotal - discount, balance: subtotal - discount - advance };
 }
-export function orderText(customer: Person, date: string, instructions: string) {
-  return `KOTALABS — ORDER\nCustomer: ${customer.name}\nMobile: ${customer.phone}\nCustomer ID: ${customer.customer_code}\nOrder date: ${date}\n\nInstructions:\n${instructions.trim() || 'Please follow the attached measurement photograph.'}\n\nMeasurement photograph attached.${'\nPlease confirm the stitching details before starting.'}`;
+export function orderText(
+  customer: Pick<Person, 'customer_code'>,
+  date: string,
+  instructions: string,
+) {
+  return `VASTRA — ORDER\nCustomer ID: ${customer.customer_code}\nOrder date: ${date}\n\nInstructions:\n${instructions.trim() || 'Please follow the attached measurement photograph.'}\n\nMeasurement photograph attached.${'\nPlease confirm the stitching details before starting.'}`;
 }
 export function safeCSV(rows: Record<string, unknown>[]) {
   if (!rows.length) return '\ufeff';
