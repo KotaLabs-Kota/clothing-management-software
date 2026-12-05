@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, Download, X, ZoomIn } from 'lucide-react';
+import { Camera, ImagePlus, Download, X, ZoomIn, RotateCw } from 'lucide-react';
 import { Button, Modal, Field, ErrorBox } from '../components/ui';
 import { dateToday, type Measurement, type DesignPhoto } from './model';
 import { preparePhoto, saveFile } from './media';
 import * as api from './repository';
+import { rotateImage } from './rotateImage';
 export function useBlobURL(blob?: Blob) {
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -169,7 +170,11 @@ export function PhotoCapture({
   const camera = useRef<HTMLInputElement>(null),
     gallery = useRef<HTMLInputElement>(null),
     request = useRef(crypto.randomUUID()),
-    picking = useRef(0);
+    picking = useRef(0),
+    processing = useRef(false),
+    mounted = useRef(true),
+    original = useRef<File | undefined>(undefined),
+    turns = useRef(0);
   const [blob, setBlob] = useState<Blob>(),
     [date, setDate] = useState(dateToday()),
     [notes, setNotes] = useState(''),
@@ -177,7 +182,14 @@ export function PhotoCapture({
     [busy, setBusy] = useState(false),
     [progress, setProgress] = useState(0),
     [error, setError] = useState(''),
-    [locked, setLocked] = useState(false);
+    [locked, setLocked] = useState(false),
+    [rotating, setRotating] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const url = useBlobURL(blob);
   useEffect(() => {
     if (!blob) return;
@@ -189,13 +201,16 @@ export function PhotoCapture({
     return () => window.removeEventListener('beforeunload', warn);
   }, [blob]);
   async function pick(file?: File) {
-    if (!file) return;
+    if (!file || processing.current) return;
+    processing.current = true;
     const current = ++picking.current;
     setError('');
     setBusy(true);
     try {
       const prepared = await preparePhoto(file);
-      if (current !== picking.current) return;
+      if (current !== picking.current || !mounted.current) return;
+      original.current = new File([prepared], 'measurement.jpg', { type: prepared.type });
+      turns.current = 0;
       setBlob(prepared);
       request.current = crypto.randomUUID();
       setLocked(false);
@@ -204,11 +219,38 @@ export function PhotoCapture({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      processing.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+  async function rotate() {
+    if (!original.current || processing.current || locked) return;
+    processing.current = true;
+    setBusy(true);
+    setRotating(true);
+    setError('');
+    try {
+      const next = (turns.current + 1) % 4;
+      const rotated = await rotateImage(original.current, next);
+      if (!mounted.current) return;
+      turns.current = next;
+      setBlob(rotated);
+      setLegible(false);
+      setProgress(0);
+      request.current = crypto.randomUUID();
+    } catch (e) {
+      if (mounted.current) setError((e as Error).message);
+    } finally {
+      processing.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        setRotating(false);
+      }
     }
   }
   async function save() {
-    if (!blob || busy) return;
+    if (!blob || processing.current) return;
+    processing.current = true;
     setBusy(true);
     setLocked(true);
     setError('');
@@ -223,11 +265,13 @@ export function PhotoCapture({
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      processing.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
   const close = () => {
-    if (!busy && (!blob || confirm('Discard this unsaved photograph preview?'))) onClose();
+    if (!processing.current && (!blob || confirm('Discard this unsaved photograph preview?')))
+      onClose();
   };
   return (
     <Modal
@@ -251,6 +295,7 @@ export function PhotoCapture({
         <input
           hidden
           ref={camera}
+          disabled={busy}
           aria-label="Capture measurement photograph"
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -263,6 +308,7 @@ export function PhotoCapture({
         <input
           hidden
           ref={gallery}
+          disabled={busy}
           aria-label="Choose measurement photograph"
           type="file"
           accept="image/jpeg,image/png,image/webp"
@@ -271,9 +317,22 @@ export function PhotoCapture({
             e.target.value = '';
           }}
         />
+        {rotating && <p role="status">Rotating photo…</p>}
         {url && (
           <>
             <img className="nb-photo-preview" src={url} alt="Photograph preview before upload" />
+            <Button
+              variant="secondary"
+              disabled={busy || locked}
+              aria-label="Rotate measurement photo"
+              onClick={() => void rotate()}
+            >
+              <RotateCw size={20} />
+              Rotate
+            </Button>
+            <p>
+              Tap Rotate to turn the photo right by 90°. Four taps return it to the original view.
+            </p>
             <p>
               {Math.round(blob!.size / 1024)} KB · Check every handwritten line is readable. The
               previous photographs will stay unchanged.
@@ -302,6 +361,7 @@ export function PhotoCapture({
               <input
                 type="checkbox"
                 checked={legible}
+                disabled={busy || locked}
                 onChange={(e) => setLegible(e.target.checked)}
               />
               I can read the notebook page clearly.

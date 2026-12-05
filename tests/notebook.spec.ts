@@ -236,6 +236,7 @@ test('failed photo upload has an honest retry state and reuses its request ID', 
   await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Photo service unavailable');
   expect(store.measurements).toHaveLength(1);
+  await expect(page.getByRole('button', { name: 'Rotate measurement photo' })).toBeDisabled();
   await expect(page.getByLabel('Measurement date', { exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Save measurement photograph', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Add measurement photograph' })).toHaveCount(0);

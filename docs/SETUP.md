@@ -139,3 +139,27 @@ expense pages, month-wise totals and dashboard profit; Cancel makes no write.
 Live setup verification: 2 existing expenses totalling 60,000 paise (₹600) stayed
 byte-for-byte unchanged; no live edit test was performed. The existing customer
 and bill were untouched. API schema reload notified.
+
+## Rotate a selected design before sharing
+
+In New Order → Design, each selected gallery image, camera photo or drawing has
+**Rotate** beside Remove. Each tap turns it 90 degrees clockwise. The fourth tap
+restores the original file. Rotation is applied to the image pixels, so the order
+preview, privately saved design and WhatsApp attachment all use that orientation.
+It does not overwrite the original photo on the user's device or existing saved
+order designs. Intermediate turns are rendered from the original selection to
+avoid repeated JPEG compression. While preparing a turn, continue/remove/back
+and other image actions are disabled. Failed rotation leaves the selected image
+unchanged and allows retry. No database migration or Worker update is needed.
+
+## Rotate a measurement photo before saving
+
+In Add measurement photograph, choose a gallery photo or take a camera photo,
+then tap **Rotate** below the preview. Each tap turns it right by 90 degrees; four
+taps restore the original prepared image. Check readability again after rotating.
+The actual rotated image is uploaded privately, not just turned on screen. Existing
+saved measurements and the original device photo remain unchanged. Replacing the
+photo starts rotation from zero. Controls are blocked while a turn is preparing;
+failure keeps the previous preview and allows retry. After an uncertain save,
+rotation is disabled so retry can safely use the same image and request ID; replace
+the photo to start a new entry instead. No database or Worker changes required.
