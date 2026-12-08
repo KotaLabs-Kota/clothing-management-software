@@ -173,3 +173,38 @@ IDs are matched without case sensitivity and can be partial (for example
 currently visible customer page. Existing owner access rules, archived-customer
 filtering and per-search caching are unchanged. No migration or Worker update
 is needed.
+
+## Smooth handwriting in the design pad
+
+The design pad now uses **perfect-freehand 1.2.3 (MIT)** for curved, smoothed
+stroke outlines instead of independent straight line segments. The existing
+Pen, Eraser, Undo, Redo, Clear, colour and thickness controls stay familiar.
+Mouse/finger strokes have steady width; supported pressure-sensitive pens use
+real pressure. This improves stroke rendering, not handwriting recognition or
+conversion to typed text. A stylus still gives better control than a mouse or finger.
+
+Browser coalesced pointer samples are included when available, with a normal
+pointer-event fallback. Drawing is scheduled once per animation frame; completed
+paths and two backing ink canvases are reused instead of allocating/replaying
+every old stroke on every move. The PNG is now 1400 × 1680 (the visible page keeps
+its 5:6 shape), and the same renderer is used for preview and export. Ink is kept
+separate from temporary photo backgrounds so erasing does not delete the photo.
+Release endpoints are retained, interrupted strokes are discarded, and other
+contacts are ignored while a stroke is active (not full device-level palm rejection).
+
+Why not replace the pad with an entire classroom whiteboard?
+
+- [Excalidraw's education page](https://plus.excalidraw.com/education) offers its
+  free whiteboard for tutoring; a full editor adds tools/workflows this simple
+  design-photo step does not need.
+- [Excalidraw's editor package](https://github.com/excalidraw/excalidraw/blob/master/packages/excalidraw/package.json)
+  itself depends on perfect-freehand. We embed that focused drawing library,
+  not Excalidraw's whole UI or hosted service.
+- [Perfect Freehand](https://github.com/steveruizok/perfect-freehand) provides
+  pressure-aware stroke geometry with smoothing/streamlining options and an
+  MIT license. The license is shipped at `/licenses/perfect-freehand.txt`.
+
+There is no drawing service subscription, login, API key, or drawing-data upload
+to a third party. Existing order saving/sharing is unchanged. No migration or
+Worker update required. Browser tests simulate mouse, touch and stylus input;
+physical Android/tablet handwriting feel still needs the owner's device check.
