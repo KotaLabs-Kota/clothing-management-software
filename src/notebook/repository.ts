@@ -52,7 +52,7 @@ async function loadCustomers(search = '', page = 0, includeArchived = false) {
     .replace(/[^\p{L}\p{N}\s+-]/gu, '')
     .trim()
     .slice(0, 120);
-  if (term) q = q.or(`name.ilike.%${term}%,phone.ilike.%${term}%`);
+  if (term) q = q.or(`name.ilike.%${term}%,phone.ilike.%${term}%,customer_code.ilike.%${term}%`);
   const r = await q.range(page * 25, page * 25 + 24);
   checked(r);
   return { rows: r.data as Customer[], count: r.count || 0 };

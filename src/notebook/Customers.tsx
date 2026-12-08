@@ -140,8 +140,8 @@ export function CustomerPicker({
       <div className="nb-search">
         <Search size={22} />
         <input
-          aria-label="Search customers by name or mobile"
-          placeholder="Search name or mobile number"
+          aria-label="Search customers by name, mobile or customer ID"
+          placeholder="Search name, mobile or customer ID"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

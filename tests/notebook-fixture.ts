@@ -288,8 +288,19 @@ export async function setup(
       }
       const or = url.searchParams.get('or');
       if (or) {
-        const term = or.match(/ilike\.%([^%]*)%/)?.[1]?.toLowerCase() || '';
-        if (!r.name.toLowerCase().includes(term) && !r.phone.includes(term)) return false;
+        const clauses = or.replace(/^\(|\)$/g, '').split(',');
+        if (
+          !clauses.some((clause) => {
+            const match = clause.match(/^(\w+)\.ilike\.%([^%]*)%$/);
+            return (
+              match &&
+              String(r[match[1]] || '')
+                .toLowerCase()
+                .includes(match[2].toLowerCase())
+            );
+          })
+        )
+          return false;
       }
       return true;
     });
