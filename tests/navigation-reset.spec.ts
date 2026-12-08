@@ -72,19 +72,25 @@ test('Customers returns to its list and resets search; Dashboard and Reports res
   await nav.getByRole('button', { name: 'Customers', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
   await page
-    .getByRole('textbox', { name: 'Search customers by name or mobile', exact: true })
+    .getByRole('textbox', { name: 'Search customers by name, mobile or customer ID', exact: true })
     .fill('Other');
   await nav.getByRole('button', { name: 'Customers', exact: true }).click();
   await expect(
-    page.getByRole('textbox', { name: 'Search customers by name or mobile', exact: true }),
+    page.getByRole('textbox', {
+      name: 'Search customers by name, mobile or customer ID',
+      exact: true,
+    }),
   ).toHaveValue('');
   await nav.getByRole('button', { name: 'Dashboard', exact: true }).click();
   await page
-    .getByRole('textbox', { name: 'Search customers by name or mobile', exact: true })
+    .getByRole('textbox', { name: 'Search customers by name, mobile or customer ID', exact: true })
     .fill('Other');
   await nav.getByRole('button', { name: 'Dashboard', exact: true }).click();
   await expect(
-    page.getByRole('textbox', { name: 'Search customers by name or mobile', exact: true }),
+    page.getByRole('textbox', {
+      name: 'Search customers by name, mobile or customer ID',
+      exact: true,
+    }),
   ).toHaveValue('');
   await nav.getByRole('button', { name: 'Reports', exact: true }).click();
   const original = await page.getByLabel('Start date', { exact: true }).inputValue();

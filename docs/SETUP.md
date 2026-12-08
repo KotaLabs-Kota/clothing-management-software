@@ -163,3 +163,13 @@ photo starts rotation from zero. Controls are blocked while a turn is preparing;
 failure keeps the previous preview and allows retry. After an uncertain save,
 rotation is disabled so retry can safely use the same image and request ID; replace
 the photo to start a new entry instead. No database or Worker changes required.
+
+## Find a customer by ID
+
+The shared customer search in Customers, New Order and Create Bill accepts a
+customer ID (for example `KL-00000007`) as well as a name or mobile number.
+IDs are matched without case sensitivity and can be partial (for example
+`00000007`). Search runs against the server before pagination, not just the
+currently visible customer page. Existing owner access rules, archived-customer
+filtering and per-search caching are unchanged. No migration or Worker update
+is needed.
