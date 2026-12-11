@@ -42,8 +42,9 @@ export type Order = {
   status: string;
   created_at: string;
 };
-export type BillItem = { id?: string; description: string; amount: number };
+export type BillItem = { id?: string; position?: number; description: string; amount: number };
 export type Bill = {
+  revision?: number;
   id: string;
   customer_id: string;
   order_id: string | null;

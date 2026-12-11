@@ -1925,3 +1925,47 @@ select:focus-visible {
     flex: 1;
   }
 }
+
+.nb-collage {
+  margin: 20px 0;
+  padding: 18px;
+  border: 1px solid #d8d0c4;
+  border-radius: 16px;
+}
+.nb-collage-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  margin: 14px auto;
+  object-fit: contain;
+}
+.nb-collage-scroll {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding: 12px 0;
+  scroll-snap-type: x proximity;
+}
+.nb-collage-card {
+  flex: 0 0 280px;
+  max-width: 100%;
+  scroll-snap-align: start;
+}
+.nb-collage-tile {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: white;
+  border: 1px solid #d8d0c4;
+  touch-action: none;
+  cursor: grab;
+}
+.nb-collage-tile img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.nb-collage-card input[type='range'] {
+  width: 100%;
+}

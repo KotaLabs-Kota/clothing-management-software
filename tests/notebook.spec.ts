@@ -89,14 +89,14 @@ test('order photo/canvas/notes/preview/Web-Share flow saves selected designs pri
   await expect(page.getByText(/No WhatsApp delivery is recorded/)).toBeVisible();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
   const shared = await page.evaluate(() => (window as any).shared);
-  expect(shared.files).toHaveLength(2);
+  expect(shared.files).toHaveLength(3);
   expect(shared.text).toContain('Keep fitting slightly loose.');
   expect(shared.text).toMatch(/^VASTRA — ORDER\n/);
   expect(shared.text).toContain('Customer ID:');
   expect(shared.text).not.toMatch(/Priya Sharma|9876543210|KOTALABS|Customer:|Mobile:/i);
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
-  expect(store.uploads).toHaveLength(1);
+  expect(store.uploads).toHaveLength(2);
   expect(store.order_designs[0].order_id).toBe(store.orders[0].id);
 });
 test('skip design and show separate text/attachment fallback without delivery claims', async ({
@@ -318,11 +318,11 @@ test('multiple gallery designs and repeated camera captures append, remove, save
   await page.getByRole('button', { name: 'Save order', exact: true }).click();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
   const shared = await page.evaluate(() => (window as any).shared);
-  expect(shared.files).toHaveLength(5);
-  expect(new Set(shared.files.map((f: { name: string }) => f.name)).size).toBe(5);
+  expect(shared.files).toHaveLength(6);
+  expect(new Set(shared.files.map((f: { name: string }) => f.name)).size).toBe(6);
   expect(shared.files.slice(1).every((f: { type: string }) => f.type === 'image/jpeg')).toBe(true);
-  expect(store.uploads).toHaveLength(4);
-  expect(store.order_designs).toHaveLength(4);
+  expect(store.uploads).toHaveLength(5);
+  expect(store.order_designs).toHaveLength(5);
   expect(store.order_designs.every((d) => d.order_id === store.orders[0].id)).toBe(true);
   expect(store.orders).toHaveLength(1);
   expect(store.orders[0]).not.toHaveProperty('design');
@@ -356,7 +356,7 @@ test('reopened linked bill shows only the saved designs from its order, with ful
     .selectOption(store.orders[0].id);
   await page.getByLabel('Amount 1 (₹)', { exact: true }).fill('500');
   await page.getByRole('button', { name: 'Save bill & prepare PDF', exact: true }).click();
-  await expect(page.getByAltText(/Saved order design/)).toHaveCount(2);
+  await expect(page.getByAltText(/Saved order design/)).toHaveCount(3);
   // A different job for this customer must not leak into this bill's gallery.
   store.order_designs.push({
     ...store.order_designs[0],
@@ -368,7 +368,7 @@ test('reopened linked bill shows only the saved designs from its order, with ful
   await page.getByRole('button', { name: 'Bills', exact: true }).click();
   await page.getByRole('button', { name: 'View / share bill', exact: true }).click();
   const bill = page.getByRole('dialog', { name: 'Customer bill', exact: true });
-  await expect(bill.getByAltText(/Saved order design/)).toHaveCount(2);
+  await expect(bill.getByAltText(/Saved order design/)).toHaveCount(3);
   for (const width of [1366, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     const totals = (await bill.locator('.nb-totals').boundingBox())!;
@@ -377,7 +377,7 @@ test('reopened linked bill shows only the saved designs from its order, with ful
       .boundingBox())!;
     expect(Math.abs(totals.x - designsHeading.x)).toBeLessThan(1);
     const cards = bill.locator('.nb-saved-design-card');
-    await expect(cards).toHaveCount(2);
+    await expect(cards).toHaveCount(3);
     for (const card of await cards.all()) {
       const frame = (await card.locator('.nb-saved-design-image').boundingBox())!;
       const image = (await card.getByRole('img').boundingBox())!;
@@ -408,7 +408,7 @@ test('reopened linked bill shows only the saved designs from its order, with ful
   const download = page.waitForEvent('download');
   await full.getByRole('button', { name: 'Download', exact: true }).click();
   expect((await download).suggestedFilename()).toBe('design-2.jpg');
-  expect(store.uploads).toHaveLength(2);
+  expect(store.uploads).toHaveLength(3);
 });
 
 test('design upload failure preserves the draft and retry IDs without confirming a partial order', async ({
@@ -453,7 +453,7 @@ test('design upload failure preserves the draft and retry IDs without confirming
   await expect(page.getByText(/Order ORD-1 saved/)).toBeVisible();
   expect(attempted[2]).toBe(attempted[0]);
   expect(attempted[3]).toBe(attempted[1]);
-  expect(store.order_designs).toHaveLength(2);
+  expect(store.order_designs).toHaveLength(3);
   expect(store.orders).toHaveLength(1);
 });
 

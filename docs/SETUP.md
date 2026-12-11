@@ -208,3 +208,48 @@ There is no drawing service subscription, login, API key, or drawing-data upload
 to a third party. Existing order saving/sharing is unchanged. No migration or
 Worker update required. Browser tests simulate mouse, touch and stylus input;
 physical Android/tablet handwriting feel still needs the owner's device check.
+
+## Bill edits, deletion and order collage (pending database rollout)
+
+The new bill controls require **20261205140000_notebook_bill_changes.sql** to be
+applied once to the existing database before this release is used. It has not
+been applied by this code change. It adds revision/retry markers, item positions,
+private deleted-ID markers and two owner-only RPCs. Existing bill contents,
+financial values, orders, photos and users are not rewritten. Do not reapply
+older migrations. No Worker update is required.
+
+Open a saved bill from Customers → Bills → View / share bill, or select a Done
+order in Create Bill. **Edit bill** changes items (up to 10), prices, bill date,
+discount and advance. **Save changes** replaces the same bill, keeping its number,
+customer and order; earlier versions are not kept. The PDF is regenerated for the
+latest data, and lists/reports/monthly totals are invalidated. Row locking plus
+an expected revision prevents overwriting changes made by another device. An
+uncertain save locks the form for same-request retry; cancel and reopen to check
+server details before editing again.
+
+**Delete bill** asks for confirmation, deletes only that bill and its items, and
+makes a linked order available for billing again. Orders, designs, measurements
+and customers stay unchanged. Already downloaded/shared PDFs cannot be recalled.
+A private ID-only tombstone prevents delayed create retries resurrecting a deleted
+bill. No old bill contents are retained in that table. Deletion can be retried.
+The two bill-table write guards preserve the existing pause/read-only checks but
+return OLD for DELETE (the legacy general guard returned NEW and suppressed
+DELETE). No customer deletion capability or direct API mutation grant is added.
+
+In New Order → Preview, a collage is generated automatically from **designs and
+drawings only**, not the measurement page. Scroll its photo list; replace/remove
+individual collage photos, drag to position, use zoom/position sliders, or Fit.
+**Reset collage** restores selected originals. **Remove collage** saves/shares
+originals only. Originals are never altered by collage editing. Defaults fit the
+whole image rather than cutting handwritten content off. The generated JPEG has
+a Vastra heading and no customer name/mobile. It is stored privately as an extra
+order-design attachment through the existing Worker; the same exact file goes to
+WhatsApp alongside the measurement and original designs. Saved collage images
+can be opened with the order's designs on a linked bill.
+
+Collage decoding is sequential with bitmap cleanup, rapid edits cancel outdated
+renders, and saving waits for the final generation. After a save attempt, the
+selection is frozen for safe manifest/request retry; start a new order to discard
+that attempt. Orders without designs do not generate an empty collage. A decode
+failure offers Retry or Remove collage; it never reports successful sharing or
+uploads an old preview as the newly edited collage.

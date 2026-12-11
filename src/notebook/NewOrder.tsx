@@ -8,6 +8,7 @@ import { dateToday, orderText } from './model';
 import * as api from './repository';
 import { PhotoCard, PhotoCapture, PhotoView, useBlobURL } from './Photos';
 import Designs, { DesignPreview } from './Designs';
+import CollageEditor from './CollageEditor';
 import { SharePanel } from './Documents';
 function Instructions({ value, onChange }: { value: string; onChange: (s: string) => void }) {
   const [listening, setListening] = useState(false),
@@ -121,6 +122,9 @@ export default function NewOrder({
     [capture, setCapture] = useState(false),
     [designs, setDesigns] = useState<File[]>([]),
     [designBusy, setDesignBusy] = useState(false),
+    [collage, setCollage] = useState<File>(),
+    [collageBusy, setCollageBusy] = useState(false),
+    [saveLocked, setSaveLocked] = useState(false),
     [date, setDate] = useState(dateToday()),
     [notes, setNotes] = useState(''),
     [busy, setBusy] = useState(false),
@@ -130,7 +134,7 @@ export default function NewOrder({
     [saveProgress, setSaveProgress] = useState(''),
     [saved, setSaved] = useState<Order>();
   function reset() {
-    if (busy || designBusy || preparing) return false;
+    if (busy || designBusy || collageBusy || preparing) return false;
     if (
       !saved &&
       customer &&
@@ -170,6 +174,7 @@ export default function NewOrder({
               type: 'image/jpeg',
             }),
             ...designs,
+            ...(collage ? [collage] : []),
           ]);
       })
       .catch((e) => {
@@ -181,7 +186,7 @@ export default function NewOrder({
     return () => {
       live = false;
     };
-  }, [step, measurement?.id, designs]);
+  }, [step, measurement?.id, designs, collage]);
   useEffect(() => {
     if (!customer || saved) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -199,7 +204,11 @@ export default function NewOrder({
           <h1>New Order</h1>
           <p>Choose a customer, add photos and notes, then save the order.</p>
         </div>
-        <Button variant="secondary" disabled={busy || designBusy} onClick={() => reset()}>
+        <Button
+          variant="secondary"
+          disabled={busy || designBusy || (step === 5 && collageBusy)}
+          onClick={() => reset()}
+        >
           Start new order
         </Button>
       </div>
@@ -302,6 +311,16 @@ export default function NewOrder({
             </Field>
           </>
         )}
+        <div hidden={step !== 5}>
+          <CollageEditor
+            key={customer?.id}
+            designs={designs}
+            active={active && step === 5}
+            disabled={busy || !!saved || saveLocked}
+            onChange={setCollage}
+            onBusy={setCollageBusy}
+          />
+        </div>
         {step === 5 && customer && measurement && (
           <>
             <h2>Check before sharing</h2>
@@ -329,11 +348,12 @@ export default function NewOrder({
                   when creating a bill to see these designs later.
                 </p>
                 <Button
-                  loading={busy || preparing}
-                  disabled={!files.length}
+                  loading={busy || preparing || collageBusy}
+                  disabled={!files.length || collageBusy}
                   onClick={async () => {
-                    if (busy) return;
+                    if (busy || preparing || collageBusy) return;
                     setBusy(true);
+                    setSaveLocked(true);
                     setError('');
                     try {
                       setSaved(
@@ -343,7 +363,7 @@ export default function NewOrder({
                           measurement.id,
                           date,
                           notes,
-                          designs.map((file) => {
+                          [...designs, ...(collage ? [collage] : [])].map((file) => {
                             let id = designIds.current.get(file);
                             if (!id) {
                               id = crypto.randomUUID();
@@ -379,7 +399,7 @@ export default function NewOrder({
                 <SharePanel
                   text={orderText({ customer_code: customer.customer_code }, date, notes)}
                   files={files}
-                  busy={preparing}
+                  busy={preparing || collageBusy}
                 />
               </>
             )}
@@ -390,7 +410,7 @@ export default function NewOrder({
             {step > 1 && (
               <Button
                 variant="secondary"
-                disabled={busy || designBusy}
+                disabled={busy || designBusy || saveLocked || (step === 5 && collageBusy)}
                 onClick={() => setStep((s) => s - 1)}
               >
                 <ArrowLeft size={20} />

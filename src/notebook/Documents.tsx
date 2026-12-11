@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Share2, Download, MessageCircle } from 'lucide-react';
 import { Button, ErrorBox } from '../components/ui';
 import { saveFile, shareFiles, shareText } from './media';
+import EditBill from './EditBill';
+import * as api from './repository';
 import SavedDesigns from './SavedDesigns';
 import { billPDF } from './billPDF';
 import { money, type Bill, type Person } from './model';
@@ -75,9 +77,11 @@ export function SharePanel({
               Share{' '}
               {f.name.endsWith('.pdf')
                 ? 'PDF'
-                : f.name.startsWith('measurement')
-                  ? 'measurement photo'
-                  : 'design image'}
+                : f.name.includes('collage')
+                  ? 'design collage'
+                  : f.name.startsWith('measurement')
+                    ? 'measurement photo'
+                    : 'design image'}
             </Button>
             <Button variant="secondary" onClick={() => saveFile(f, f.name)}>
               <Download size={18} />
@@ -89,14 +93,32 @@ export function SharePanel({
     </section>
   );
 }
-export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
-  const [pdf, setPDF] = useState<Blob>(),
+export function BillDocument({
+  bill,
+  person,
+  onChanged,
+  onDeleted,
+  onBusy = () => {},
+}: {
+  bill: Bill;
+  person: Person;
+  onChanged?: (b: Bill) => void;
+  onDeleted?: () => void;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const [prepared, setPDF] = useState<{ key: string; blob: Blob }>(),
+    [editing, setEditing] = useState(false),
+    [deleting, setDeleting] = useState(false),
+    [deleteLocked, setDeleteLocked] = useState(false),
     [error, setError] = useState('');
+  const key = JSON.stringify([bill, person]);
+  const pdf = prepared?.key === key ? prepared.blob : undefined;
   useEffect(() => {
     let live = true;
+    setError('');
     billPDF(bill, person)
       .then((b) => {
-        if (live) setPDF(b);
+        if (live) setPDF({ key, blob: b });
       })
       .catch(() => {
         if (live) setError('The PDF could not be prepared. Reopen this bill to retry.');
@@ -104,9 +126,74 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
     return () => {
       live = false;
     };
-  }, [bill.id]);
+  }, [key]);
+  useEffect(() => {
+    onBusy(editing || deleting);
+    return () => onBusy(false);
+  }, [editing, deleting, onBusy]);
+  if (editing && onChanged)
+    return (
+      <EditBill
+        bill={bill}
+        onBusy={(busy) => onBusy(busy || editing)}
+        onCancel={() => setEditing(false)}
+        onSaved={(b) => {
+          onChanged(b);
+          setEditing(false);
+        }}
+      />
+    );
   return (
     <div className="nb-form nb-bill-document">
+      {(onChanged || onDeleted) && (
+        <div className="nb-actions">
+          {onChanged && (
+            <Button
+              variant="secondary"
+              disabled={deleting || deleteLocked}
+              onClick={() => setEditing(true)}
+            >
+              Edit bill
+            </Button>
+          )}
+          {onDeleted && (
+            <Button
+              variant="secondary"
+              loading={deleting}
+              onClick={async () => {
+                if (
+                  deleting ||
+                  (!deleteLocked &&
+                    !confirm(
+                      `Delete ${bill.bill_number}? This cannot be undone. Its items will be removed and any linked order can be billed again. Photos and the order stay unchanged.`,
+                    ))
+                )
+                  return;
+                setDeleting(true);
+                setDeleteLocked(true);
+                onBusy(true);
+                setError('');
+                try {
+                  await api.deleteBill(bill);
+                  onDeleted();
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setDeleting(false);
+                  onBusy(false);
+                }
+              }}
+            >
+              {deleteLocked ? 'Retry delete bill' : 'Delete bill'}
+            </Button>
+          )}
+        </div>
+      )}
+      {deleteLocked && !deleting && (
+        <p>
+          The delete may have reached the server. Retry, or close and reopen the bill list to check.
+        </p>
+      )}
       <h3>
         {bill.bill_number} · {bill.bill_date}
       </h3>
@@ -153,7 +240,7 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
       <ErrorBox error={error} />
       <Button
         variant="secondary"
-        disabled={!pdf}
+        disabled={!pdf || deleteLocked}
         onClick={() => pdf && saveFile(pdf, `${bill.bill_number}.pdf`)}
       >
         <Download size={20} />
@@ -161,7 +248,11 @@ export function BillDocument({ bill, person }: { bill: Bill; person: Person }) {
       </Button>
       <SharePanel
         text={`Vastra bill ${bill.bill_number}\nCustomer: ${person.name}\nDate: ${bill.bill_date}\nTotal: ${money(bill.total_amount)}\nAdvance: ${money(bill.advance_amount)}\nBalance: ${money(bill.balance_amount)}`}
-        files={pdf ? [new File([pdf], `${bill.bill_number}.pdf`, { type: 'application/pdf' })] : []}
+        files={
+          pdf && !deleteLocked
+            ? [new File([pdf], `${bill.bill_number}.pdf`, { type: 'application/pdf' })]
+            : []
+        }
         busy={!pdf && !error}
       />
     </div>
