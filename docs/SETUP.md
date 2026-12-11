@@ -237,9 +237,18 @@ return OLD for DELETE (the legacy general guard returned NEW and suppressed
 DELETE). No customer deletion capability or direct API mutation grant is added.
 
 In New Order → Preview, a collage is generated automatically from **designs and
-drawings only**, not the measurement page. Scroll its photo list; replace/remove
-individual collage photos, drag to position, use zoom/position sliders, or Fit.
-**Reset collage** restores selected originals. **Remove collage** saves/shares
+drawings only**, not the measurement page. Tap a photo directly in the collage to select it,
+then drag with one finger/mouse, or pinch and move with two fingers. The finger
+midpoint stays anchored while zooming; lifting one finger rebases the gesture
+so the remaining finger can keep moving without a jump. Mouse/keyboard users
+can also use +/−, Fit and arrow keys. The selected photo alone shows Change photo
+and Delete photo; there are no per-photo slider panels or separate editing strip.
+
+The **Add more photos** card accepts multiple gallery images, even if the order
+started without designs. These extra images are part of the collage only; original
+order designs and measurement attachments remain unchanged. Adding/replacing is
+processed sequentially with clear errors; saving waits for the final file.
+**More collage options → Reset collage** restores selected originals. **Remove collage** saves/shares
 originals only. Originals are never altered by collage editing. Defaults fit the
 whole image rather than cutting handwritten content off. The generated JPEG has
 a Vastra heading and no customer name/mobile. It is stored privately as an extra
@@ -250,6 +259,7 @@ can be opened with the order's designs on a linked bill.
 Collage decoding is sequential with bitmap cleanup, rapid edits cancel outdated
 renders, and saving waits for the final generation. After a save attempt, the
 selection is frozen for safe manifest/request retry; start a new order to discard
-that attempt. Orders without designs do not generate an empty collage. A decode
+that attempt. Orders without designs do not generate an empty collage unless photos
+are added using the collage card. A decode
 failure offers Retry or Remove collage; it never reports successful sharing or
 uploads an old preview as the newly edited collage.

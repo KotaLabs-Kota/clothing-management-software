@@ -1,121 +1,84 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, ErrorBox, Field } from '../components/ui';
+import { ImagePlus, Plus, Minus, Maximize, Trash2, RefreshCw } from 'lucide-react';
+import { Button, ErrorBox } from '../components/ui';
 import { preparePhoto } from './media';
 import { useBlobURL } from './Photos';
 import { collageLayout, collagePlacement, makeCollage, type CollageTile } from './collage';
+import { contactFrame, movePhoto, type Contact, type PhotoTransform } from './collageGestures';
 
-function Tile({
+function Photo({
   tile,
   index,
   cell,
   disabled,
+  selected,
+  onSelect,
   onChange,
 }: {
   tile: CollageTile;
   index: number;
   cell: number;
   disabled: boolean;
-  onChange: (change: Partial<CollageTile>) => void;
+  selected: boolean;
+  onSelect: () => void;
+  onChange: (change: Partial<PhotoTransform>) => void;
 }) {
   const url = useBlobURL(tile.file);
   const [dimensions, setDimensions] = useState({ width: 1, height: 1 });
   const position = collagePlacement(dimensions.width, dimensions.height, cell, tile);
-  const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(
-    null,
-  );
   return (
-    <>
-      <div
-        className="nb-collage-tile"
-        role="img"
-        aria-label={`Move collage photo ${index + 1}`}
-        onPointerDown={(e) => {
-          if (disabled || drag.current || e.button !== 0) return;
-          e.preventDefault();
-          drag.current = {
-            id: e.pointerId,
-            x: e.clientX,
-            y: e.clientY,
-            startX: tile.x,
-            startY: tile.y,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          const start = drag.current;
-          if (!start || start.id !== e.pointerId) return;
-          const rect = e.currentTarget.getBoundingClientRect();
-          onChange({
-            x: Math.max(-1, Math.min(1, start.startX + ((e.clientX - start.x) * 2) / rect.width)),
-            y: Math.max(-1, Math.min(1, start.startY + ((e.clientY - start.y) * 2) / rect.height)),
-          });
-        }}
-        onPointerUp={() => {
-          drag.current = null;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-        }}
-        onLostPointerCapture={() => {
-          drag.current = null;
-        }}
-      >
-        {url && (
-          <img
-            src={url}
-            draggable={false}
-            alt={`Collage photo ${index + 1}`}
-            onLoad={(e) =>
-              setDimensions({
-                width: e.currentTarget.naturalWidth,
-                height: e.currentTarget.naturalHeight,
-              })
-            }
-            style={{
-              left: `${(position.x / cell) * 100}%`,
-              top: `${(position.y / cell) * 100}%`,
-              width: `${(position.width / cell) * 100}%`,
-              height: `${(position.height / cell) * 100}%`,
-            }}
-          />
-        )}
-      </div>
-      <Field label={`Zoom photo ${index + 1}`}>
-        <input
-          type="range"
-          min="1"
-          max="4"
-          step="0.05"
-          value={tile.zoom}
-          disabled={disabled}
-          onChange={(e) => onChange({ zoom: +e.target.value })}
+    <button
+      type="button"
+      className={`nb-collage-photo${selected ? ' selected' : ''}`}
+      data-collage-photo={tile.id}
+      aria-label={`Collage photo ${index + 1}`}
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        const update: Partial<PhotoTransform> = {};
+        if (e.key === 'ArrowLeft') update.x = Math.max(-1, tile.x - 0.05);
+        else if (e.key === 'ArrowRight') update.x = Math.min(1, tile.x + 0.05);
+        else if (e.key === 'ArrowUp') update.y = Math.max(-1, tile.y - 0.05);
+        else if (e.key === 'ArrowDown') update.y = Math.min(1, tile.y + 0.05);
+        else if (e.key === '+' || e.key === '=') update.zoom = Math.min(4, tile.zoom + 0.25);
+        else if (e.key === '-') update.zoom = Math.max(1, tile.zoom - 0.25);
+        else return;
+        e.preventDefault();
+        onChange(update);
+      }}
+    >
+      {url && (
+        <img
+          src={url}
+          draggable={false}
+          alt={`Collage image ${index + 1}`}
+          onLoad={(e) =>
+            setDimensions({
+              width: e.currentTarget.naturalWidth,
+              height: e.currentTarget.naturalHeight,
+            })
+          }
+          style={{
+            left: `${(position.x / cell) * 100}%`,
+            top: `${(position.y / cell) * 100}%`,
+            width: `${(position.width / cell) * 100}%`,
+            height: `${(position.height / cell) * 100}%`,
+          }}
         />
-      </Field>
-      <Field label={`Move photo ${index + 1} left or right`}>
-        <input
-          type="range"
-          min="-1"
-          max="1"
-          step="0.02"
-          value={tile.x}
-          disabled={disabled}
-          onChange={(e) => onChange({ x: +e.target.value })}
-        />
-      </Field>
-      <Field label={`Move photo ${index + 1} up or down`}>
-        <input
-          type="range"
-          min="-1"
-          max="1"
-          step="0.02"
-          value={tile.y}
-          disabled={disabled}
-          onChange={(e) => onChange({ y: +e.target.value })}
-        />
-      </Field>
-    </>
+      )}
+      <span className="nb-collage-photo-number">{index + 1}</span>
+    </button>
   );
 }
+
+type Gesture = {
+  id: string;
+  points: Map<number, Contact>;
+  start: PhotoTransform;
+  frame: ReturnType<typeof contactFrame>;
+  rect: DOMRect;
+};
 export default function CollageEditor({
   designs,
   active,
@@ -130,17 +93,50 @@ export default function CollageEditor({
   onBusy: (busy: boolean) => void;
 }) {
   const [tiles, setTiles] = useState<CollageTile[]>([]),
+    [selected, setSelected] = useState(''),
     [error, setError] = useState(''),
-    [replaceError, setReplaceError] = useState(''),
+    [inputError, setInputError] = useState(''),
     [retry, setRetry] = useState(0),
     [file, setFile] = useState<File>(),
-    [replacing, setReplacing] = useState(false),
+    [processing, setProcessing] = useState(false),
+    [interacting, setInteracting] = useState(false),
     [generating, setGenerating] = useState(false);
   const upload = useRef<HTMLInputElement>(null),
+    add = useRef<HTMLInputElement>(null),
+    board = useRef<HTMLDivElement>(null),
     replacement = useRef(''),
     lock = useRef(false),
-    mounted = useRef(true);
+    mounted = useRef(true),
+    tilesRef = useRef(tiles),
+    gesture = useRef<Gesture | null>(null);
   const url = useBlobURL(file);
+  const blocked = disabled || processing || !active;
+  const chosen = tiles.find((t) => t.id === selected);
+  const layout = collageLayout(tiles.length);
+  function change(next: CollageTile[]) {
+    tilesRef.current = next;
+    onBusy(true);
+    onChange(undefined);
+    setFile(undefined);
+    setTiles(next);
+  }
+  function update(id: string, next: Partial<PhotoTransform>) {
+    change(tilesRef.current.map((t) => (t.id === id ? { ...t, ...next } : t)));
+  }
+  function endGesture() {
+    const current = gesture.current;
+    gesture.current = null;
+    if (current)
+      for (const id of current.points.keys()) {
+        if (board.current?.hasPointerCapture(id)) board.current.releasePointerCapture(id);
+      }
+    setInteracting(false);
+  }
+  function rebase(g: Gesture) {
+    const tile = tilesRef.current.find((t) => t.id === g.id);
+    if (tile) g.start = { zoom: tile.zoom, x: tile.x, y: tile.y };
+    g.frame = contactFrame([...g.points.values()]);
+  }
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -148,16 +144,23 @@ export default function CollageEditor({
     };
   }, []);
   useEffect(() => {
-    setTiles(designs.map((file) => ({ id: crypto.randomUUID(), file, zoom: 1, x: 0, y: 0 })));
+    endGesture();
+    const next = designs.map((file) => ({ id: crypto.randomUUID(), file, zoom: 1, x: 0, y: 0 }));
+    tilesRef.current = next;
+    setTiles(next);
+    setSelected('');
     setFile(undefined);
     onChange(undefined);
   }, [designs]);
+  useEffect(() => {
+    if (blocked) endGesture();
+  }, [blocked]);
   useEffect(() => {
     if (!active || disabled) {
       onBusy(false);
       return;
     }
-    if (replacing) {
+    if (processing || interacting) {
       onBusy(true);
       return;
     }
@@ -193,26 +196,66 @@ export default function CollageEditor({
       live = false;
       clearTimeout(timer);
     };
-  }, [tiles, active, retry, disabled, replacing]);
-  function change(next: CollageTile[]) {
+  }, [tiles, active, retry, disabled, processing, interacting]);
+
+  async function prepare(selectedFiles: File[], replaceId?: string) {
+    if (!selectedFiles.length || lock.current || blocked) return;
+    lock.current = true;
+    setProcessing(true);
     onBusy(true);
-    onChange(undefined);
+    setInputError('');
     setFile(undefined);
-    setTiles(next);
+    onChange(undefined);
+    const added: CollageTile[] = [],
+      failures: string[] = [];
+    try {
+      for (const selectedFile of selectedFiles) {
+        if (!mounted.current) return;
+        try {
+          const blob = await preparePhoto(selectedFile);
+          added.push({
+            id: replaceId || crypto.randomUUID(),
+            file: new File([blob], `collage-${crypto.randomUUID()}.jpg`, { type: blob.type }),
+            zoom: 1,
+            x: 0,
+            y: 0,
+          });
+        } catch (e) {
+          failures.push(`${selectedFile.name}: ${(e as Error).message}`);
+        }
+      }
+      if (!mounted.current) return;
+      if (added.length) {
+        change(
+          replaceId
+            ? tilesRef.current.map((t) => (t.id === replaceId ? added[0] : t))
+            : [...tilesRef.current, ...added],
+        );
+        setSelected(added[0].id);
+      }
+      setInputError(failures.join('\n'));
+    } finally {
+      lock.current = false;
+      if (mounted.current) setProcessing(false);
+    }
   }
-  if (!designs.length) return null;
+
   return (
     <section className="nb-collage" aria-label="Design collage editor">
-      <h3>Design collage</h3>
+      <div className="nb-collage-heading">
+        <h3>Design collage</h3>
+        <span>
+          {tiles.length} photo{tiles.length === 1 ? '' : 's'}
+        </span>
+      </div>
       <p>
-        Only designs and drawings go here. Measurement stays separate. Changes here do not change
-        your original photos. The collage and original photos will all be sent together.
+        Tap a photo. Drag to move it. Use two fingers to zoom and move. Measurement stays separate.
       </p>
-      <ErrorBox error={error || replaceError} />
+      <ErrorBox error={error || inputError} />
       {error && (
         <Button
           variant="secondary"
-          disabled={disabled || replacing}
+          disabled={blocked}
           onClick={() => {
             onBusy(true);
             setRetry((n) => n + 1);
@@ -221,116 +264,222 @@ export default function CollageEditor({
           Retry collage
         </Button>
       )}
-      {generating && <p role="status">Preparing collage…</p>}
-      {url && <img className="nb-collage-preview" src={url} alt="Design collage to share" />}
-      {!tiles.length && <p>No collage selected. Original photos will still be sent.</p>}
-      <div className="nb-actions">
-        <Button
-          variant="secondary"
-          disabled={disabled || replacing}
-          onClick={() =>
-            change(designs.map((file) => ({ id: crypto.randomUUID(), file, zoom: 1, x: 0, y: 0 })))
-          }
+      <p className="nb-collage-status" role="status">
+        {processing
+          ? 'Preparing photos…'
+          : generating && !interacting
+            ? 'Preparing collage…'
+            : 'Tap a photo to edit it.'}
+      </p>
+      {tiles.length > 0 ? (
+        <div
+          className="nb-collage-board"
+          ref={board}
+          role="group"
+          aria-label="Edit collage photos"
+          onPointerDown={(e) => {
+            if (blocked || e.button !== 0) return;
+            const target = (e.target as HTMLElement).closest<HTMLButtonElement>(
+              '[data-collage-photo]',
+            );
+            if (!target && !gesture.current) return;
+            e.preventDefault();
+            let g = gesture.current;
+            if (!g) {
+              const tile = tilesRef.current.find((t) => t.id === target!.dataset.collagePhoto);
+              if (!tile) return;
+              setSelected(tile.id);
+              target!.focus({ preventScroll: true });
+              g = {
+                id: tile.id,
+                points: new Map(),
+                start: { zoom: tile.zoom, x: tile.x, y: tile.y },
+                frame: { x: 0, y: 0, distance: 0 },
+                rect: target!.getBoundingClientRect(),
+              };
+              gesture.current = g;
+            }
+            if (g.points.size >= 2) return;
+            g.points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            rebase(g);
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setInteracting(true);
+            onBusy(true);
+          }}
+          onPointerMove={(e) => {
+            const g = gesture.current;
+            if (blocked || !g?.points.has(e.pointerId)) return;
+            g.points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            update(g.id, movePhoto(g.start, g.frame, contactFrame([...g.points.values()]), g.rect));
+          }}
+          onPointerUp={(e) => {
+            const g = gesture.current;
+            if (!g?.points.has(e.pointerId)) return;
+            g.points.delete(e.pointerId);
+            if (g.points.size) rebase(g);
+            else {
+              gesture.current = null;
+              setInteracting(false);
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId))
+              e.currentTarget.releasePointerCapture(e.pointerId);
+          }}
+          onPointerCancel={() => endGesture()}
+          onLostPointerCapture={(e) => {
+            if (gesture.current?.points.has(e.pointerId)) endGesture();
+          }}
         >
-          Reset collage
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={disabled || replacing || !tiles.length}
-          onClick={() => change([])}
-        >
-          Remove collage
-        </Button>
-      </div>
-      <div className="nb-collage-scroll" aria-label="Scroll collage photos" tabIndex={0}>
-        {tiles.map((tile, i) => (
-          <article key={tile.id} className="nb-collage-card">
-            <h4>Photo {i + 1}</h4>
-            <Tile
-              tile={tile}
-              index={i}
-              cell={collageLayout(tiles.length).cell}
-              disabled={disabled || replacing}
-              onChange={(update) =>
-                change(tiles.map((t) => (t.id === tile.id ? { ...t, ...update } : t)))
-              }
-            />
-            <div className="nb-actions">
-              <Button
-                variant="secondary"
-                disabled={disabled || replacing}
-                onClick={() => {
-                  replacement.current = tile.id;
-                  upload.current?.click();
-                }}
-              >
-                Change photo {i + 1}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={disabled || replacing}
-                onClick={() => change(tiles.filter((t) => t.id !== tile.id))}
-              >
-                Remove photo {i + 1}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={disabled || replacing}
-                onClick={() =>
-                  change(tiles.map((t) => (t.id === tile.id ? { ...t, zoom: 1, x: 0, y: 0 } : t)))
-                }
-              >
-                Fit photo {i + 1}
-              </Button>
-            </div>
-          </article>
-        ))}
-      </div>
+          <div className="nb-collage-brand">VASTRA · DESIGNS</div>
+          <div
+            className="nb-collage-grid"
+            style={{ gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))` }}
+          >
+            {tiles.map((tile, i) => (
+              <Photo
+                key={tile.id}
+                tile={tile}
+                index={i}
+                cell={layout.cell}
+                selected={selected === tile.id}
+                disabled={blocked}
+                onSelect={() => setSelected(tile.id)}
+                onChange={(next) => update(tile.id, next)}
+              />
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="nb-collage-empty">
+          No collage selected. Add photos below, or send just your original photos.
+        </p>
+      )}
+      {chosen && (
+        <div className="nb-collage-selected" role="group" aria-label="Selected photo options">
+          <strong>
+            Photo {tiles.indexOf(chosen) + 1}{' '}
+            <span aria-label="Photo zoom">{Math.round(chosen.zoom * 100)}%</span>
+          </strong>
+          <div className="nb-actions">
+            <Button
+              variant="secondary"
+              aria-label="Zoom out"
+              disabled={blocked || interacting || chosen.zoom <= 1}
+              onClick={() => update(chosen.id, { zoom: Math.max(1, chosen.zoom - 0.25) })}
+            >
+              <Minus size={19} />
+            </Button>
+            <Button
+              variant="secondary"
+              aria-label="Zoom in"
+              disabled={blocked || interacting || chosen.zoom >= 4}
+              onClick={() => update(chosen.id, { zoom: Math.min(4, chosen.zoom + 0.25) })}
+            >
+              <Plus size={19} />
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={blocked || interacting}
+              onClick={() => update(chosen.id, { zoom: 1, x: 0, y: 0 })}
+            >
+              <Maximize size={18} />
+              Fit
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={blocked || interacting}
+              onClick={() => {
+                replacement.current = chosen.id;
+                upload.current?.click();
+              }}
+            >
+              <RefreshCw size={18} />
+              Change photo
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={blocked || interacting}
+              onClick={() => {
+                change(tilesRef.current.filter((t) => t.id !== chosen.id));
+                setSelected('');
+              }}
+            >
+              <Trash2 size={18} />
+              Delete photo
+            </Button>
+          </div>
+        </div>
+      )}
+      <button
+        type="button"
+        className="nb-collage-add"
+        disabled={blocked || interacting}
+        onClick={() => add.current?.click()}
+      >
+        <ImagePlus size={28} />
+        <strong>Add more photos</strong>
+        <span>Choose photos for this collage</span>
+      </button>
+      <p className="nb-collage-help">
+        Your original photos stay unchanged. The finished collage is sent with them.
+      </p>
+      <details className="nb-collage-more">
+        <summary>More collage options</summary>
+        <div className="nb-actions">
+          <Button
+            variant="secondary"
+            disabled={blocked || interacting}
+            onClick={() => {
+              change(
+                designs.map((file) => ({ id: crypto.randomUUID(), file, zoom: 1, x: 0, y: 0 })),
+              );
+              setSelected('');
+            }}
+          >
+            Reset collage
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={blocked || interacting || !tiles.length}
+            onClick={() => {
+              change([]);
+              setSelected('');
+            }}
+          >
+            Remove collage
+          </Button>
+        </div>
+      </details>
+      {url && (
+        <details className="nb-collage-more">
+          <summary>View finished collage</summary>
+          <img className="nb-collage-preview" src={url} alt="Design collage to share" />
+        </details>
+      )}
       <input
         hidden
         ref={upload}
         type="file"
         accept="image/jpeg,image/png,image/webp"
         aria-label="Replace collage photo"
-        disabled={disabled || replacing}
-        onChange={async (e) => {
-          const selected = e.target.files?.[0];
+        disabled={blocked}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
           e.target.value = '';
-          if (!selected || lock.current) return;
-          const id = replacement.current;
-          lock.current = true;
-          setReplacing(true);
-          onBusy(true);
-          setReplaceError('');
-          setFile(undefined);
-          onChange(undefined);
-          try {
-            const blob = await preparePhoto(selected);
-            if (mounted.current)
-              change(
-                tiles.map((t) =>
-                  t.id === id
-                    ? {
-                        ...t,
-                        file: new File([blob], `collage-${crypto.randomUUID()}.jpg`, {
-                          type: blob.type,
-                        }),
-                        zoom: 1,
-                        x: 0,
-                        y: 0,
-                      }
-                    : t,
-                ),
-              );
-          } catch (e) {
-            if (mounted.current) {
-              setReplaceError((e as Error).message);
-              onBusy(false);
-            }
-          } finally {
-            lock.current = false;
-            if (mounted.current) setReplacing(false);
-          }
+          void prepare(files, replacement.current);
+        }}
+      />
+      <input
+        hidden
+        ref={add}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        aria-label="Add more collage photos"
+        disabled={blocked}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = '';
+          void prepare(files);
         }}
       />
     </section>

@@ -495,7 +495,7 @@ test('Reports has no backup or older-record recovery controls and leaves data un
   await expect(page.getByLabel('Start date')).toBeVisible();
   await expect(page.getByLabel('End date')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show records', exact: true })).toBeVisible();
-  await expect(page.locator('main details')).toHaveCount(0);
+  await expect(page.locator('main details:visible')).toHaveCount(0);
   await expect(
     page.getByRole('button', {
       name: /backup|photo batch|design batch|older.*records|all shop records/i,
