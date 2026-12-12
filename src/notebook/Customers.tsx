@@ -227,6 +227,7 @@ export function CustomerDetail({
   const [tab, setTab] = useState('Measurement photos'),
     [photo, setPhoto] = useState<Measurement>(),
     [bill, setBill] = useState<Bill>(),
+    [billBusy, setBillBusy] = useState(false),
     [capture, setCapture] = useState(false),
     [edit, setEdit] = useState(false),
     [photoPage, setPhotoPage] = useState(0),
@@ -389,8 +390,20 @@ export function CustomerDetail({
         />
       )}
       {bill && (
-        <Modal title="Customer bill" wide onClose={() => setBill(undefined)}>
-          <BillDocument bill={bill} person={customer} />
+        <Modal
+          title="Customer bill"
+          wide
+          onClose={() => {
+            if (!billBusy) setBill(undefined);
+          }}
+        >
+          <BillDocument
+            bill={bill}
+            person={customer}
+            onBusy={setBillBusy}
+            onChanged={setBill}
+            onDeleted={() => setBill(undefined)}
+          />
         </Modal>
       )}
     </>

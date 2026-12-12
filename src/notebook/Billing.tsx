@@ -27,9 +27,10 @@ export default function Billing({
     [bill, setBill] = useState<Bill>(),
     [existing, setExisting] = useState(false),
     [busy, setBusy] = useState(false),
+    [billBusy, setBillBusy] = useState(false),
     [error, setError] = useState('');
   function reset() {
-    if (busy) return false;
+    if (busy || billBusy) return false;
     const changed =
       customer ||
       date !== dateToday() ||
@@ -84,7 +85,7 @@ export default function Billing({
           <h1>Create Bill</h1>
           <p>Add the work, price and payment. See how much is left to pay.</p>
         </div>
-        <Button variant="secondary" disabled={busy} onClick={() => reset()}>
+        <Button variant="secondary" disabled={busy || billBusy} onClick={() => reset()}>
           New bill
         </Button>
       </div>
@@ -96,7 +97,18 @@ export default function Billing({
               ? 'This order is Done. Here is its saved bill.'
               : 'Bill saved to your shop records.'}
           </p>
-          <BillDocument bill={bill} person={customer} />
+          <BillDocument
+            bill={bill}
+            person={customer}
+            onBusy={setBillBusy}
+            onChanged={setBill}
+            onDeleted={() => {
+              setBill(undefined);
+              setExisting(false);
+              setOrderId('');
+              request.current = crypto.randomUUID();
+            }}
+          />
         </section>
       ) : (
         <>

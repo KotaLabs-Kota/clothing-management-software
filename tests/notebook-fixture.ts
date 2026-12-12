@@ -246,6 +246,53 @@ export async function setup(
       await send(row);
       return;
     }
+    if (path === 'update_notebook_bill' || path === 'delete_notebook_bill') {
+      const row = store.bills.find((b) => b.id === body.p_id);
+      if (!row) {
+        await send({ message: 'Bill not found. Close and reopen the bill list.' }, 400);
+        return;
+      }
+      if (path === 'update_notebook_bill' && row.last_change_id === body.p_change) {
+        await send(row);
+        return;
+      }
+      if ((row.revision || 1) !== body.p_expected_revision) {
+        await send(
+          { message: 'This bill changed on another device. Close and reopen it.', code: '40001' },
+          409,
+        );
+        return;
+      }
+      if (path === 'delete_notebook_bill') {
+        store.bills.splice(store.bills.indexOf(row), 1);
+        store.bill_items.splice(
+          0,
+          store.bill_items.length,
+          ...store.bills.flatMap((b) => b.bill_items),
+        );
+        await send(null);
+        return;
+      }
+      const subtotal = body.p_items.reduce((sum: number, i: any) => sum + i.amount, 0);
+      Object.assign(row, {
+        bill_date: body.p_date,
+        bill_items: body.p_items,
+        subtotal,
+        discount: body.p_discount,
+        advance_amount: body.p_advance,
+        total_amount: subtotal - body.p_discount,
+        balance_amount: subtotal - body.p_discount - body.p_advance,
+        revision: (row.revision || 1) + 1,
+        last_change_id: body.p_change,
+      });
+      store.bill_items.splice(
+        0,
+        store.bill_items.length,
+        ...store.bills.flatMap((b) => b.bill_items),
+      );
+      await send(row);
+      return;
+    }
     if (path === 'save_notebook_bill') {
       let row = store.bills.find((b) => b.id === body.p_id);
       if (!row && body.p_order && store.bills.some((b) => b.order_id === body.p_order)) {

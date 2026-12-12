@@ -132,7 +132,18 @@ async function loadHistory<T>(
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false });
   if (table === 'measurements') q = q.eq('upload_state', 'ready');
-  return checked(await q.range(page * 20, page * 20 + 19)) as T[];
+  const rows = checked(await q.range(page * 20, page * 20 + 19)) as unknown as (T & {
+    bill_items?: BillItem[];
+    bills?: Bill[];
+  })[];
+  if (table === 'bills')
+    for (const bill of rows || [])
+      bill.bill_items?.sort((a: BillItem, b: BillItem) => (a.position || 0) - (b.position || 0));
+  if (table === 'orders')
+    for (const order of rows || [])
+      for (const bill of order.bills || [])
+        bill.bill_items?.sort((a: BillItem, b: BillItem) => (a.position || 0) - (b.position || 0));
+  return rows as T[];
 }
 function updateHistory<T extends { id: string; created_at: string }>(
   table: string,
@@ -590,4 +601,46 @@ export async function updateExpenseAmount(expense: Expense, amount: string) {
   if (identity === cacheOwner() && (!response.error || response.error.code === '40001'))
     invalidateAfterWrite([['expenses'], ['finance']]);
   return checked(response) as Expense;
+}
+
+function refreshBill(bill: Bill) {
+  invalidateAfterWrite([
+    ['history', 'bills', bill.customer_id],
+    ['history', 'orders', bill.customer_id],
+    ['dashboard'],
+    ['report'],
+    ['finance'],
+  ]);
+}
+export async function updateBill(
+  bill: Bill,
+  change: string,
+  date: string,
+  items: BillItem[],
+  discount: number,
+  advance: number,
+) {
+  await requireShopAccess();
+  const identity = cacheOwner();
+  const response = await client().rpc('update_notebook_bill', {
+    p_id: bill.id,
+    p_expected_revision: bill.revision || 1,
+    p_change: change,
+    p_date: date,
+    p_items: items.map((i) => ({ description: i.description.trim(), amount: i.amount })),
+    p_discount: discount,
+    p_advance: advance,
+  });
+  if (identity === cacheOwner()) refreshBill(bill);
+  return checked(response) as Bill;
+}
+export async function deleteBill(bill: Bill) {
+  await requireShopAccess();
+  const identity = cacheOwner();
+  const response = await client().rpc('delete_notebook_bill', {
+    p_id: bill.id,
+    p_expected_revision: bill.revision || 1,
+  });
+  if (identity === cacheOwner()) refreshBill(bill);
+  checked(response);
 }

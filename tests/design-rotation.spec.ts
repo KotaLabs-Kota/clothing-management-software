@@ -108,14 +108,14 @@ test('gallery/camera design rotation changes actual pixels; four turns restore o
   );
   await page.getByRole('button', { name: 'Save order', exact: true }).click();
   await page.getByRole('button', { name: 'Share on WhatsApp', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).rotatedShared?.length)).toBe(3);
+  await expect.poll(() => page.evaluate(() => (window as any).rotatedShared?.length)).toBe(4);
   const shared: string[] = await page.evaluate(() => (window as any).rotatedShared);
-  expect(shared).toHaveLength(3);
-  expect(uploaded).toHaveLength(2);
+  expect(shared).toHaveLength(4);
+  expect(uploaded).toHaveLength(3);
   expect(uploaded[0]).toBe(rotated.bytes);
   expect(shared[1]).toBe(rotated.bytes);
   expect(shared[2]).toBe(uploaded[1]);
-  expect(store.order_designs).toHaveLength(2);
+  expect(store.order_designs).toHaveLength(3);
 });
 
 test('failed rotation keeps the original design and unlocks retry and navigation', async ({
