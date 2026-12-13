@@ -603,6 +603,18 @@ export async function updateExpenseAmount(expense: Expense, amount: string) {
   return checked(response) as Expense;
 }
 
+export async function deleteExpense(expense: Expense) {
+  await requireShopAccess();
+  const identity = cacheOwner();
+  const response = await client().rpc('delete_notebook_expense', {
+    p_id: expense.id,
+    p_expected_amount: expense.amount,
+  });
+  if (identity === cacheOwner() && (!response.error || response.error.code === '40001'))
+    invalidateAfterWrite([['expenses'], ['finance']]);
+  checked(response);
+}
+
 function refreshBill(bill: Bill) {
   invalidateAfterWrite([
     ['history', 'bills', bill.customer_id],

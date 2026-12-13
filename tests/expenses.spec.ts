@@ -213,3 +213,69 @@ test('failed amount edit keeps input for retry and stale edits do not overwrite 
   await expect(modal).toHaveCount(0);
   expect(store.expenses[0].amount).toBe(65000);
 });
+
+test('delete expense confirms, cancels, retries and refreshes monthly totals and profit', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  const today = new Date().toLocaleDateString('en-CA');
+  store.expenses.push(
+    { id: 'delete-me', expense_date: today, amount: 50000, note: 'Test thread' },
+    { id: 'keep-me', expense_date: today, amount: 10000, note: 'Keep rent' },
+  );
+  await page.goto('/');
+  const cards = page.getByRole('region', { name: 'This month’s money' });
+  await expect(cards).toContainText('₹600.00');
+  await nav(page, 'Expenses').click();
+  const row = page.getByRole('row').filter({ hasText: 'Test thread' });
+  await row.getByRole('button', { name: 'Delete', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Delete expense?', exact: true });
+  await expect(modal).toContainText('₹500.00');
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(store.expenses).toHaveLength(2);
+  let first = true;
+  await page.route('**/rest/v1/rpc/delete_notebook_expense', async (route) => {
+    if (first) {
+      first = false;
+      await route.abort();
+    } else await route.fallback();
+  });
+  await row.getByRole('button', { name: 'Delete', exact: true }).click();
+  await modal.getByRole('button', { name: 'Delete expense', exact: true }).click();
+  await expect(modal.getByRole('alert')).toBeVisible();
+  expect(store.expenses).toHaveLength(2);
+  await modal.getByRole('button', { name: 'Delete expense', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByText('Expense deleted.', { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(store.expenses.map((e) => e.id)).toEqual(['keep-me']);
+  await nav(page, 'Dashboard').click();
+  await expect(cards).toContainText('₹100.00');
+  await expect(cards).toContainText('₹-100.00');
+});
+
+test('stale expense deletion requires reopening before confirming the latest amount', async ({
+  page,
+}) => {
+  const store = await setup(page);
+  store.expenses.push({
+    id: 'stale-delete',
+    expense_date: new Date().toLocaleDateString('en-CA'),
+    amount: 10000,
+    note: 'Thread',
+  });
+  await page.goto('/#Expenses');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'Delete expense?' });
+  store.expenses[0].amount = 20000;
+  await modal.getByRole('button', { name: 'Delete expense', exact: true }).click();
+  await expect(modal.getByRole('alert')).toContainText('another device');
+  expect(store.expenses).toHaveLength(1);
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Thread' })).toContainText('₹200.00');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(modal).toContainText('₹200.00');
+  await modal.getByRole('button', { name: 'Delete expense', exact: true }).click();
+  await expect(modal).toHaveCount(0);
+  expect(store.expenses).toHaveLength(0);
+});

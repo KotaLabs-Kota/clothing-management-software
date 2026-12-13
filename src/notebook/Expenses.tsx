@@ -18,7 +18,11 @@ export default function Expenses({
     [error, setError] = useState(''),
     [saved, setSaved] = useState(false),
     [page, setPage] = useState(0);
-  const [editing, setEditing] = useState<Expense>(),
+  const [deleting, setDeleting] = useState<Expense>(),
+    [deleteBusy, setDeleteBusy] = useState(false),
+    [deleteError, setDeleteError] = useState(''),
+    [deleted, setDeleted] = useState(false),
+    [editing, setEditing] = useState<Expense>(),
     [editAmount, setEditAmount] = useState(''),
     [editBusy, setEditBusy] = useState(false),
     [editError, setEditError] = useState(''),
@@ -35,17 +39,21 @@ export default function Expenses({
   const list = useQuery({ ...api.expenseOptions(page), enabled: active });
   const finance = useQuery({ ...api.financeOptions(), enabled: active });
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !deleteBusy) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, deleteBusy]);
   useImperativeHandle(resetRef, () => ({
     reset() {
-      if (busy || editBusy || (dirty && !confirm('Discard this unsaved expense?'))) return false;
+      if (busy || editBusy || deleteBusy || (dirty && !confirm('Discard this unsaved expense?')))
+        return false;
+      setDeleting(undefined);
+      setDeleteError('');
+      setDeleted(false);
       setDate(dateToday());
       setAmount('');
       setNote('');
@@ -92,7 +100,7 @@ export default function Expenses({
             }
           }}
         >
-          <fieldset disabled={busy || !!editing} className="nb-form">
+          <fieldset disabled={busy || !!editing || !!deleting} className="nb-form">
             <div className="nb-two">
               <Field label="Expense date">
                 <input
@@ -141,6 +149,7 @@ export default function Expenses({
       <section className="nb-panel">
         <h2>Saved expenses</h2>
         {updated && <p role="status">Expense amount updated.</p>}
+        {deleted && <p role="status">Expense deleted.</p>}
         <ErrorBox error={list.error?.message || ''} />
         {list.isPending && <p>Loading expenses…</p>}
         {list.isError && (
@@ -169,8 +178,9 @@ export default function Expenses({
                       <td>
                         <Button
                           variant="secondary"
-                          disabled={busy || editBusy}
+                          disabled={busy || editBusy || deleteBusy || !!deleting}
                           onClick={() => {
+                            setDeleted(false);
                             setEditing(row);
                             setEditAmount((row.amount / 100).toFixed(2));
                             setEditError('');
@@ -178,6 +188,18 @@ export default function Expenses({
                           }}
                         >
                           Edit amount
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={busy || editBusy || deleteBusy || !!editing || !!deleting}
+                          onClick={() => {
+                            setDeleting(row);
+                            setDeleteError('');
+                            setDeleted(false);
+                            setUpdated(false);
+                          }}
+                        >
+                          Delete
                         </Button>
                       </td>
                     </tr>
@@ -188,7 +210,11 @@ export default function Expenses({
             {!list.data.count && <p>No expenses yet.</p>}
             {list.data.count > 25 && (
               <div className="nb-actions">
-                <Button variant="secondary" disabled={!page} onClick={() => setPage((p) => p - 1)}>
+                <Button
+                  variant="secondary"
+                  disabled={!page || deleteBusy}
+                  onClick={() => setPage((p) => p - 1)}
+                >
                   Previous expenses
                 </Button>
                 <span>
@@ -196,7 +222,7 @@ export default function Expenses({
                 </span>
                 <Button
                   variant="secondary"
-                  disabled={(page + 1) * 25 >= list.data.count}
+                  disabled={deleteBusy || (page + 1) * 25 >= list.data.count}
                   onClick={() => setPage((p) => p + 1)}
                 >
                   Next expenses
@@ -206,6 +232,50 @@ export default function Expenses({
           </>
         )}
       </section>
+      {deleting && active && (
+        <Modal
+          title="Delete expense?"
+          onClose={() => {
+            if (!deleteBusy) setDeleting(undefined);
+          }}
+        >
+          <p>
+            {deleting.expense_date} · {money(deleting.amount)} · {deleting.note || 'No note'}
+          </p>
+          <p>This expense will be removed permanently. Monthly totals will be updated.</p>
+          <ErrorBox error={deleteError} />
+          <div className="nb-actions">
+            <Button
+              loading={deleteBusy}
+              onClick={async () => {
+                if (deleteBusy) return;
+                setDeleteBusy(true);
+                setDeleteError('');
+                try {
+                  await api.deleteExpense(deleting);
+                  setDeleting(undefined);
+                  setDeleted(true);
+                  setSaved(false);
+                  setPage(0);
+                } catch (e) {
+                  setDeleteError((e as Error).message);
+                } finally {
+                  setDeleteBusy(false);
+                }
+              }}
+            >
+              Delete expense
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={deleteBusy}
+              onClick={() => setDeleting(undefined)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </Modal>
+      )}
       {editing && active && (
         <Modal title="Edit expense amount" onClose={closeEdit}>
           <p>
