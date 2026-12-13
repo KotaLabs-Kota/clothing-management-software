@@ -30,6 +30,7 @@ beforeAll(async () => {
     '20261130161615_notebook_admin.sql',
     '20261205133030_notebook_expenses.sql',
     '20261205134758_notebook_edit_expense_amount.sql',
+    '20261213150000_notebook_delete_expense.sql',
   ])
     await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'));
   await db.exec(`insert into notebook_private.admins(user_id) values('${ADMIN}')`);
@@ -47,11 +48,43 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(async () => {
   await actor('', 'postgres');
-  await db.exec('update notebook_private.control set paused=false; truncate expenses;');
+  await db.exec(
+    'update notebook_private.control set paused=false; truncate expenses, notebook_private.deleted_expenses;',
+  );
   await actor(A);
 });
 afterAll(() => db.close());
 describe('expense migration and monthly finance', () => {
+  it('deletes only the selected expense, refreshes finance, retries safely and blocks resurrection', async () => {
+    await save(E, '2026-11-28', 10000, 'Thread');
+    await save(F, '2026-11-28', 20000, 'Rent');
+    const remove = () => db.query('select delete_notebook_expense($1,10000)', [E]);
+    await actor(B);
+    await expect(remove()).rejects.toThrow(/not found/);
+    await actor(ADMIN);
+    await expect(remove()).rejects.toThrow(/read-only/);
+    await actor('', 'anon');
+    await expect(remove()).rejects.toThrow(/permission denied/);
+    await actor('', 'postgres');
+    await db.exec('update notebook_private.control set paused=true');
+    await actor(A);
+    await expect(remove()).rejects.toThrow(/paused/);
+    await actor('', 'postgres');
+    await db.exec('update notebook_private.control set paused=false');
+    await actor(A);
+    await expect(db.query('select delete_notebook_expense($1,9000)', [E])).rejects.toThrow(
+      /another device/,
+    );
+    await remove();
+    await remove();
+    expect((await db.query<{ id: string }>('select id from expenses')).rows).toEqual([{ id: F }]);
+    expect((await finance()).expenses).toBe(20000);
+    expect((await finance()).profit).toBe(70000);
+    await expect(save(E)).rejects.toThrow(/deleted/);
+    await actor(B);
+    await expect(remove()).rejects.toThrow(/not found/);
+  });
+
   it('edits only the amount, retries safely and rejects stale or cross-owner edits', async () => {
     await save(E, '2026-11-28', 10000, 'Thread');
     const edit = (amount: number, expected = 10000) =>

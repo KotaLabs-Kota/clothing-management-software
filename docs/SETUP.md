@@ -263,3 +263,19 @@ that attempt. Orders without designs do not generate an empty collage unless pho
 are added using the collage card. A decode
 failure offers Retry or Remove collage; it never reports successful sharing or
 uploads an old preview as the newly edited collage.
+
+### Delete saved expenses
+
+Saved expenses have **Edit amount** and **Delete** actions. Delete shows the date,
+amount and note and requires confirmation. Cancel changes nothing. After deleting,
+expense lists, monthly totals and dashboard profit refresh; the list returns to
+page one so deleting the last row of a later page cannot leave an empty page.
+
+`20261213150000_notebook_delete_expense.sql` was applied to the existing Supabase
+project as **20261213161143** (`notebook_delete_expense`). Do not reapply it there.
+The owner-only RPC checks shop access and the expected amount under a row lock.
+Private ID-only deletion markers make lost-response retries safe and prevent late
+save retries from recreating deleted expenses. No direct delete grant is added.
+The expense-only write guard retains pause/admin checks and correctly returns OLD
+for deletion. Existing expenses were not changed during rollout (9 rows,
+573200 paise before and after). No Worker or environment changes are needed.
